@@ -1,6 +1,15 @@
 const router = require("express").Router();
 const db = require("../config/db");
+const fileUpload = require('express-fileupload');
+
 const { validarUsuario } = require("../middlewares/auth");
+const { guardarArchivo } = require("../gestionarImagenes/gestion");
+
+router.use(fileUpload({
+    limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+    abortOnLimit: true,
+    responseOnLimit: 'El archivo es demasiado grande. El tamaño máximo permitido es de 5MB.'
+}));
 
 router.get("/", async (req, res) => {
     try {
@@ -57,24 +66,24 @@ router.get("/:id", async (req, res) => {
 
 router.post("/", validarUsuario([2]), async (req, res) => {
     try {
-        const { nombre, imagen_url, numero_contacto, biografia } = req.body;
+        const { nombre, numero_contacto, biografia } = req.body;
+        const img = req.files?.imagen;
         const user_vendedor = req.user.id;
 
-        if (!nombre || !ubicacion_id) {
+        if (!nombre) {
             return res.status(400).json({
-                error: "El nombre y la ubicación del negocio son obligatorios"
+                error: "El nombre del negocio es obligatorio"
             });
         }
 
         const sqlNegocio = `
             INSERT INTO negocios
-                (nombre, imagen_url, numero_contacto, biografia, user_vendedor)
-            VALUES (?, ?, ?, ?, ?)
+                (nombre, numero_contacto, biografia, user_vendedor)
+            VALUES (?, ?, ?, ?)
         `;
 
         const [resultNegocio] = await db.query(sqlNegocio, [
             nombre,
-            imagen_url || null,
             numero_contacto || null,
             biografia || null,
             user_vendedor
@@ -102,6 +111,19 @@ router.post("/", validarUsuario([2]), async (req, res) => {
 
         await db.query(sqlHorarios, [valoresHorarios]);
 
+        if (img) {
+            try {
+                const nombreArchivo = await guardarArchivo(img, resultNegocio.insertId, 'negocios');
+                const urlImagen = `/uploads/negocios/${nombreArchivo}`;
+
+                const actualizarImagenSql = "UPDATE negocios SET imagen_url = ? WHERE id = ?";
+                console.log(urlImagen, resultNegocio.insertId);
+                await db.query(actualizarImagenSql, [urlImagen, resultNegocio.insertId]);
+            } catch (error) {
+                return res.status(500).json({ error: error.message });
+            }
+        }
+
         return res.status(201).json({
             message: "Negocio creado con éxito",
             id: negocioId
@@ -111,27 +133,29 @@ router.post("/", validarUsuario([2]), async (req, res) => {
     }
 });
 
+
 router.put("/:id", validarUsuario([2]), async (req, res) => {
     try {
         const { id } = req.params;
         const id_usuario = req.user.id;
-        const { nombre, imagen_url, numero_contacto, biografia } = req.body;
+        const { nombre, numero_contacto, biografia } = req.body;
+        const img = req.files?.imagen;
 
         // Validar ID de ruta
-        if (!id) {
+        if (!id  || Number(id) <= 0) {
             return res.status(400).json({
                 error: "El id del negocio no es válido"
             });
         }
 
-        // Validar campos obligatorios antes de actualizar
-        if (!nombre) {
+        // Validar campos obligatorios
+        if (!nombre || typeof nombre !== 'string') {
             return res.status(400).json({
-                error: "El nombre y la ubicación del negocio son obligatorios"
+                error: "El nombre del negocio es obligatorio y debe ser un string"
             });
         }
 
-        // Verificar que el negocio exista, no esté eliminado y pertenezca al vendedor
+        // Verificar que el negocio exista y pertenezca al vendedor
         const [negocios] = await db.query(
             `SELECT id FROM negocios
              WHERE id = ? AND user_vendedor = ? AND eliminado = 0`,
@@ -144,28 +168,60 @@ router.put("/:id", validarUsuario([2]), async (req, res) => {
             });
         }
 
-        const sql = `
-            UPDATE negocios
-            SET nombre = ?, imagen_url = ?, numero_contacto = ?, biografia = ?
-            WHERE id = ? AND user_vendedor = ? AND eliminado = 0
-        `;
+        // Actualizar imagen si se recibió una
+        let imagen_url = null;
 
-        await db.query(sql, [
-            nombre,
-            imagen_url || null,
-            numero_contacto || null,
-            biografia || null,
-            id,
-            id_usuario
-        ]);
+        if (img) {
+            const nombreArchivo = await guardarArchivo(img, id, 'negocios');
+            imagen_url = `/uploads/negocios/${nombreArchivo}`;
+        }
+
+        // Actualizar negocio
+        let sql;
+        let parametros;
+
+        if (img) {
+            sql = `
+                UPDATE negocios
+                SET nombre = ?, imagen_url = ?, numero_contacto = ?, biografia = ?
+                WHERE id = ? AND user_vendedor = ? AND eliminado = 0
+            `;
+
+            parametros = [
+                nombre,
+                imagen_url,
+                numero_contacto || null,
+                biografia || null,
+                id,
+                id_usuario
+            ];
+        } else {
+            sql = `
+                UPDATE negocios
+                SET nombre = ?, numero_contacto = ?, biografia = ?
+                WHERE id = ? AND user_vendedor = ? AND eliminado = 0
+            `;
+
+            parametros = [
+                nombre,
+                numero_contacto || null,
+                biografia || null,
+                id,
+                id_usuario
+            ];
+        }
+
+        await db.query(sql, parametros);
 
         return res.status(200).json({
             message: "Negocio actualizado con éxito"
         });
+
     } catch (error) {
         return res.status(500).json({ error: error.message });
     }
 });
+
 
 router.delete("/:id", validarUsuario([2]), async (req, res) => {
     try {
