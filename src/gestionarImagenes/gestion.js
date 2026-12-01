@@ -1,4 +1,5 @@
 const path = require('path');
+const fs = require('fs/promises');
 
 const ENTIDADES_PERMITIDAS = ['negocios', 'productos', 'resenas', 'usuarios'];
 const EXTENSIONES_IMAGEN = ['.jpg', '.jpeg', '.png', '.webp'];
@@ -55,4 +56,29 @@ async function guardarArchivo(archivo, id, entidad) {
     return nombreArchivo;
 }
 
-module.exports = { guardarArchivo, validarArchivoImagen };
+const reemplazarArchivo = async (imgNueva, imgAnterior, id, carpeta) => {
+    // Guardar primero la imagen nueva
+    const nombreNuevo = await guardarArchivo(imgNueva, id, carpeta);
+
+    // Si existe una imagen anterior, eliminarla
+    if (imgAnterior) {
+        const nombreAnterior = path.basename(imgAnterior);
+        
+        const rutaAnterior = path.join(
+            process.cwd(),
+            'uploads',
+            carpeta,
+            nombreAnterior
+        );
+
+        try {
+            await fs.unlink(rutaAnterior);
+        } catch (error) {
+            throw new Error(`Error al eliminar la imagen anterior: ${error.message}`);
+        }
+    }
+
+    return nombreNuevo;
+};
+
+module.exports = { guardarArchivo, reemplazarArchivo };

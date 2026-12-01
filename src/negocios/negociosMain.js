@@ -3,7 +3,7 @@ const db = require("../config/db");
 const fileUpload = require('express-fileupload');
 
 const { validarUsuario } = require("../middlewares/auth");
-const { guardarArchivo } = require("../gestionarImagenes/gestion");
+const { guardarArchivo, reemplazarArchivo} = require("../gestionarImagenes/gestion");
 
 router.use(fileUpload({
     limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
@@ -157,7 +157,7 @@ router.put("/:id", validarUsuario([2]), async (req, res) => {
 
         // Verificar que el negocio exista y pertenezca al vendedor
         const [negocios] = await db.query(
-            `SELECT id FROM negocios
+            `SELECT id, imagen_url FROM negocios
              WHERE id = ? AND user_vendedor = ? AND eliminado = 0`,
             [id, id_usuario]
         );
@@ -170,9 +170,8 @@ router.put("/:id", validarUsuario([2]), async (req, res) => {
 
         // Actualizar imagen si se recibió una
         let imagen_url = null;
-
         if (img) {
-            const nombreArchivo = await guardarArchivo(img, id, 'negocios');
+            const nombreArchivo = await reemplazarArchivo(img, negocios[0].imagen_url, id, 'negocios');
             imagen_url = `/uploads/negocios/${nombreArchivo}`;
         }
 
