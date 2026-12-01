@@ -1,6 +1,10 @@
 const express = require("express");
 const app = express();
 
+const path = require('path'); 
+const uploadsPath = path.resolve(process.cwd(), 'uploads');
+app.use('/uploads', express.static(uploadsPath));
+
 const usuariosRouter = require("./usuarios/usuariosMain");
 const categoriasRouter = require("./categorias/categoriasMain");
 const negociosRouter = require("./negocios/negociosMain");
