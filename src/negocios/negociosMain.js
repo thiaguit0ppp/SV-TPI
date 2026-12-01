@@ -57,7 +57,7 @@ router.get("/:id", async (req, res) => {
 
 router.post("/", validarUsuario([2]), async (req, res) => {
     try {
-        const { nombre, imagen_url, numero_contacto, biografia, ubicacion_id } = req.body;
+        const { nombre, imagen_url, numero_contacto, biografia } = req.body;
         const user_vendedor = req.user.id;
 
         if (!nombre || !ubicacion_id) {
@@ -68,8 +68,8 @@ router.post("/", validarUsuario([2]), async (req, res) => {
 
         const sqlNegocio = `
             INSERT INTO negocios
-                (nombre, imagen_url, numero_contacto, biografia, user_vendedor, ubicacion_id)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (nombre, imagen_url, numero_contacto, biografia, user_vendedor)
+            VALUES (?, ?, ?, ?, ?)
         `;
 
         const [resultNegocio] = await db.query(sqlNegocio, [
@@ -77,8 +77,7 @@ router.post("/", validarUsuario([2]), async (req, res) => {
             imagen_url || null,
             numero_contacto || null,
             biografia || null,
-            user_vendedor,
-            ubicacion_id
+            user_vendedor
         ]);
 
         const negocioId = resultNegocio.insertId;
@@ -111,6 +110,7 @@ router.post("/", validarUsuario([2]), async (req, res) => {
         return res.status(500).json({ error: error.message });
     }
 });
+
 router.put("/:id", validarUsuario([2]), async (req, res) => {
     try {
         const { id } = req.params;
