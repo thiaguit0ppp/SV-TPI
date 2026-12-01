@@ -2,8 +2,8 @@ const router = require("express").Router();
 const db = require("../config/db");
 const { validarCredenciales, hashPassword } = require("./login");
 const { generarToken, validarUsuario } = require("../middlewares/auth");
-
-router.get("/login", async (req, res) => {
+    
+router.post("/login", async (req, res) => {
     try {
         const { email, password } = req.body;
         const user = await validarCredenciales(email, password);
@@ -155,11 +155,19 @@ router.post("/empleados/solicitud", validarUsuario([2]), async (req, res) => {
 router.put("/", validarUsuario([2, 3, 4]), async (req, res) => {
     try {
         const id = req.user.id;
-        const { nombre, apellido, dni, email, fecha_nacimiento, password } = req.body;
-        const sql = "UPDATE usuarios SET nombre = ?, apellido = ?, dni = ?, email = ?, fecha_nacimiento = ?, password_hash = ? WHERE id = ?";
-        const hashedPassword = await hashPassword(password);
+        // MODIFICADO: se quitaron dni y email para que no puedan modificarse
+        const { nombre, apellido, fecha_nacimiento, password } = req.body;
 
-        await db.query(sql, [nombre, apellido, dni, email, fecha_nacimiento, hashedPassword, id]);
+        if (password) {
+            // UPDATE con nombre,apellido,fecha_nacimiento Y CONTRASEÑA !!!!!!!.
+            const sql = "UPDATE usuarios SET nombre = ?, apellido = ?, fecha_nacimiento = ?, password_hash = ? WHERE id = ?";
+            const hashedPassword = await hashPassword(password);
+            await db.query(sql, [nombre, apellido, fecha_nacimiento, hashedPassword, id]);
+        } else {
+            // UPDATE solo con nombre, apellido y fecha_nacimiento
+            const sql = "UPDATE usuarios SET nombre = ?, apellido = ?, fecha_nacimiento = ? WHERE id = ?";
+            await db.query(sql, [nombre, apellido, fecha_nacimiento, id]);
+        }
 
         res.status(200).json({ message: "Usuario actualizado con éxito" });
     } catch (error) {
