@@ -1,7 +1,16 @@
 const router = require("express").Router();
 const db = require("../config/db");
+const fileUpload = require('express-fileupload');
+
 const { validarCredenciales, hashPassword } = require("./login");
 const { generarToken, validarUsuario } = require("../middlewares/auth");
+const { guardarArchivo, reemplazarArchivo } = require("../gestionarImagenes/gestion");
+
+router.use(fileUpload({
+    limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+    abortOnLimit: true,
+    responseOnLimit: 'El archivo es demasiado grande. El tamaño máximo permitido es de 5MB.'
+}));
 
 router.get("/login", async (req, res) => {
     try {
@@ -28,7 +37,6 @@ router.get("/", validarUsuario([1]), async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
-
 
 router.get("/empleados/solicitudes", validarUsuario([3]), async (req, res) => {
     try {
@@ -62,24 +70,68 @@ router.get("/empleados/solicitudes", validarUsuario([3]), async (req, res) => {
     }
 });
 
-
 router.post("/", async (req, res) => {
     try {
         const { nombre, apellido, dni, email, fecha_nacimiento, password, rol_id } = req.body;
+        const img = req.files?.imagen;
+
+        if (!nombre || !apellido || !dni || !email || !fecha_nacimiento || !password || !rol_id) {
+            return res.status(400).json({ error: "Todos los campos son obligatorios." });
+        }
+
+        if (String(nombre).trim() === "" || String(apellido).trim() === "") {
+            return res.status(400).json({ error: "El nombre y el apellido no pueden estar vacíos." });
+        }
+
+        if (String(password).length < 5) {
+            return res.status(400).json({ error: "La contraseña debe tener al menos 5 caracteres." });
+        }
+
+        const fecha = new Date(fecha_nacimiento);
+        if (Number.isNaN(fecha.getTime()) || fecha > new Date()) {
+            return res.status(400).json({ error: "La fecha de nacimiento no es válida." });
+        }
+
+        const rolIdNum = Number(rol_id);
+        if (!Number.isInteger(rolIdNum) || rolIdNum <= 0) {
+            return res.status(400).json({ error: "El rol_id debe ser un número entero positivo." });
+        }
+
         const hashedPassword = await hashPassword(password);
-        const sql = "INSERT INTO usuarios (nombre, apellido, dni, email, fecha_nacimiento, password_hash, rol_id, imagen_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        db.query(sql, [nombre, apellido, dni, email, fecha_nacimiento, hashedPassword, rol_id, "url_imagen"])
-            .then(([rows]) => {
-                res.status(201).json({ message: "Usuario creado con éxito", id: rows.insertId })
-            })
-            .catch((error) => {
-                res.status(500).json({ error: error.message })
-            })
+        const sql = "INSERT INTO usuarios (nombre, apellido, dni, email, fecha_nacimiento, password_hash, rol_id) VALUES (?, ?, ?, ?, ?, ?, ?)";
+
+        const [rows] = await db.query(sql, [
+            String(nombre).trim(),
+            String(apellido).trim(),
+            String(dni).trim(),
+            String(email).trim().toLowerCase(),
+            fecha_nacimiento,
+            hashedPassword,
+            rolIdNum
+        ]);
+
+        if (img) {
+            try {
+                const nombreArchivo = await guardarArchivo(img, rows.insertId, 'usuarios');
+                const urlImagen = `/uploads/usuarios/${nombreArchivo}`;
+
+                const actualizarImagenSql = "UPDATE usuarios SET imagen_url = ? WHERE id = ?";
+                console.log(urlImagen, rows.insertId);
+                await db.query(actualizarImagenSql, [urlImagen, rows.insertId]);
+            } catch (error) {
+                return res.status(500).json({ error: error.message });
+            }
+        }
+
+        return res.status(201).json({ message: "Usuario creado con éxito", id: rows.insertId });
     } catch (error) {
-        res.status(500).json({ error: error.message })
+        if (error.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({ error: "Ya existe un usuario con ese email o DNI." });
+        }
+
+        return res.status(500).json({ error: error.message });
     }
 });
-
 
 router.post("/empleados/solicitud", validarUsuario([2]), async (req, res) => {
     try {
@@ -156,14 +208,79 @@ router.put("/", validarUsuario([2, 3, 4]), async (req, res) => {
     try {
         const id = req.user.id;
         const { nombre, apellido, dni, email, fecha_nacimiento, password } = req.body;
-        const sql = "UPDATE usuarios SET nombre = ?, apellido = ?, dni = ?, email = ?, fecha_nacimiento = ?, password_hash = ? WHERE id = ?";
+        const img = req.files?.imagen;
+
+        // Actualizar imagen si se recibió una
+        let imagen_url = null;
+
+        if (img) {
+            // Obtener imagen anterior
+            const [usuarios] = await db.query(
+                "SELECT imagen_url FROM usuarios WHERE id = ?",
+                [id]
+            );
+
+            const nombreArchivo = await reemplazarArchivo(
+                img,
+                usuarios[0].imagen_url,
+                id,
+                'usuarios'
+            );
+
+            imagen_url = `/uploads/usuarios/${nombreArchivo}`;
+        }
+
         const hashedPassword = await hashPassword(password);
 
-        await db.query(sql, [nombre, apellido, dni, email, fecha_nacimiento, hashedPassword, id]);
+        // Actualizar usuario
+        let sql;
+        let parametros;
 
-        res.status(200).json({ message: "Usuario actualizado con éxito" });
+        if (img) {
+            sql = `
+                UPDATE usuarios
+                SET nombre = ?, apellido = ?, dni = ?, email = ?,
+                    fecha_nacimiento = ?, password_hash = ?, imagen_url = ?
+                WHERE id = ?
+            `;
+
+            parametros = [
+                nombre,
+                apellido,
+                dni,
+                email,
+                fecha_nacimiento,
+                hashedPassword,
+                imagen_url,
+                id
+            ];
+        } else {
+            sql = `
+                UPDATE usuarios
+                SET nombre = ?, apellido = ?, dni = ?, email = ?,
+                    fecha_nacimiento = ?, password_hash = ?
+                WHERE id = ?
+            `;
+
+            parametros = [
+                nombre,
+                apellido,
+                dni,
+                email,
+                fecha_nacimiento,
+                hashedPassword,
+                id
+            ];
+        }
+
+        await db.query(sql, parametros);
+
+        return res.status(200).json({
+            message: "Usuario actualizado con éxito"
+        });
+
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        return res.status(500).json({ error: error.message });
     }
 });
 
