@@ -8,7 +8,8 @@ const productosRouter = require("./productos/productosMain");
 const resenasRouter = require("./resenas/resenasMain");
 const comentariosRouter = require("./comentarios/comentariosMain");
 const pedidosRouter = require("./pedidos/pedidosMain");
-const tarjetasRouter = require("./tarjetas/tarjetasMain")
+const tarjetasRouter = require("./tarjetas/tarjetasMain");
+const horariosRouter = require("./horarios/horariosMain");
 const ubicacionesNegociosRouter = require("./ubicaciones/ubicacionesNegociosMain");
 const ubicacionesUsuariosRouter = require("./ubicaciones/ubicacionesUsuariosMain");
 
@@ -22,6 +23,7 @@ app.use("/api/resenas", resenasRouter);
 app.use("/api/comentarios", comentariosRouter);
 app.use("/api/pedidos", pedidosRouter);
 app.use("/api/tarjetas", tarjetasRouter);
+app.use("/api/horarios", horariosRouter);
 app.use("/api/ubicacionesNegocios", ubicacionesNegociosRouter);
 app.use("/api/ubicacionesUsuarios", ubicacionesUsuariosRouter);
 

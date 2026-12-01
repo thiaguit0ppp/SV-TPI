@@ -12,6 +12,49 @@ router.get("/", async (req, res) => {
     }
 });
 
+router.get("/:id", async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        const negocioIdNum = Number(id);
+        if (!id) {
+            return res.status(400).json({
+                error: "Se requiere un id de negocio"
+            });
+        }
+
+        const [negocios] = await db.query(
+            `SELECT *
+             FROM negocios
+             WHERE id = ? AND eliminado = 0`,
+            [negocioIdNum]
+        );
+
+        if (negocios.length === 0) {
+            return res.status(404).json({
+                error: "No se encontró el negocio"
+            });
+        }
+
+        const [horarios] = await db.query(
+            `SELECT id, dia, horario_apertura, horario_clausura, activo
+             FROM tablero_horarios
+             WHERE negocio_id = ?
+             ORDER BY FIELD(dia, 'L', 'MA', 'MI', 'J', 'V', 'S', 'D')`,
+            [negocioIdNum]
+        );
+
+        const negocio = {
+            ...negocios[0],
+            horarios
+        };
+
+        return res.status(200).json(negocio);
+    } catch (error) {
+        return res.status(500).json({ error: error.message });
+    }
+});
+
 router.post("/", validarUsuario([2]), async (req, res) => {
     try {
         const { nombre, imagen_url, numero_contacto, biografia, ubicacion_id } = req.body;
@@ -23,13 +66,13 @@ router.post("/", validarUsuario([2]), async (req, res) => {
             });
         }
 
-        const sql = `
+        const sqlNegocio = `
             INSERT INTO negocios
                 (nombre, imagen_url, numero_contacto, biografia, user_vendedor, ubicacion_id)
             VALUES (?, ?, ?, ?, ?, ?)
         `;
 
-        const [rows] = await db.query(sql, [
+        const [resultNegocio] = await db.query(sqlNegocio, [
             nombre,
             imagen_url || null,
             numero_contacto || null,
@@ -38,15 +81,36 @@ router.post("/", validarUsuario([2]), async (req, res) => {
             ubicacion_id
         ]);
 
+        const negocioId = resultNegocio.insertId;
+
+        const DIAS_SEMANA = ["L", "MA", "MI", "J", "V", "S", "D"];
+        const HORARIO_APERTURA_DEFAULT = "08:00:00";
+        const HORARIO_CLAUSURA_DEFAULT = "17:00:00";
+
+        const valoresHorarios = DIAS_SEMANA.map((dia) => [
+            dia,
+            HORARIO_APERTURA_DEFAULT,
+            HORARIO_CLAUSURA_DEFAULT,
+            negocioId,
+            1
+        ]);
+
+        const sqlHorarios = `
+            INSERT INTO tablero_horarios
+                (dia, horario_apertura, horario_clausura, negocio_id, activo)
+            VALUES ?
+        `;
+
+        await db.query(sqlHorarios, [valoresHorarios]);
+
         return res.status(201).json({
             message: "Negocio creado con éxito",
-            id: rows.insertId
+            id: negocioId
         });
     } catch (error) {
         return res.status(500).json({ error: error.message });
     }
 });
-
 router.put("/:id", validarUsuario([2]), async (req, res) => {
     try {
         const { id } = req.params;
