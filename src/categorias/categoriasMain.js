@@ -1,65 +1,82 @@
 const router = require("express").Router();
 const db = require("../config/db");
 
+const { validarUsuario } = require("../middlewares/auth");
+
 router.get("/", async (req, res) => {
     try {
-        const sql = "SELECT * FROM categorias";
-        db.query(sql)
-            .then(([rows]) => {
-                res.status(200).json(rows);
-            })
-            .catch((error) => {
-                res.status(500).json({ error: error.message });
-            });
+        const sql = "SELECT * FROM categorias WHERE eliminado = 0";
+        const [rows] = await db.query(sql);
+        res.status(200).json(rows);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
 
-router.post("/", async (req, res) => {
+router.post("/", validarUsuario([1]), async (req, res) => {
     try {
         const { nombre } = req.body;
+
+        if (!nombre || typeof nombre !== "string" || !nombre.trim()) {
+            return res.status(400).json({ error: "El nombre de la categoría es obligatorio" });
+        }
+
+        const nombreLimpio = nombre.trim();
         const sql = "INSERT INTO categorias (nombre_cat) VALUES (?)";
-        db.query(sql, [nombre])
-            .then(([rows]) => {
-                res.status(201).json({ message: "Categoría creada exitosamente", categoria: { id: rows.insertId, nombre } });
-            })
-            .catch((error) => {
-                res.status(500).json({ error: error.message });
-            });
+        const [rows] = await db.query(sql, [nombreLimpio]);
+
+        res.status(201).json({
+            message: "Categoría creada exitosamente",
+            categoria: { id: rows.insertId, nombre: nombreLimpio }
+        });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
 
-router.put("/:id", async (req, res) => {
+router.put("/:id", validarUsuario([1]), async (req, res) => {
     try {
-        const { id } = req.params;
+        const idNum = Number(req.params.id);
         const { nombre } = req.body;
-        const sql = "UPDATE categorias SET nombre_cat = ? WHERE id = ?";
-        db.query(sql, [nombre, id])
-            .then(() => {
-                res.status(200).json({ message: "Categoría actualizada exitosamente" });
-            })
-            .catch((error) => {
-                res.status(500).json({ error: error.message });
-            });
+
+        if (!req.params.id || Number.isNaN(idNum) || !Number.isInteger(idNum) || idNum <= 0) {
+            return res.status(400).json({ error: "El id debe ser un número mayor a 0" });
+        }
+
+        if (!nombre || typeof nombre !== "string" || !nombre.trim()) {
+            return res.status(400).json({ error: "El nombre de la categoría es obligatorio" });
+        }
+
+        const nombreLimpio = nombre.trim();
+        const sql = "UPDATE categorias SET nombre_cat = ? WHERE id = ? AND eliminado = 0";
+        const [result] = await db.query(sql, [nombreLimpio, idNum]);
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ error: "Categoría no encontrada" });
+        }
+
+        res.status(200).json({ message: "Categoría actualizada exitosamente" });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
 
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", validarUsuario([1]), async (req, res) => {
     try {
-        const { id } = req.params;
-        const sql = "UPDATE categorias SET eliminado = 1 WHERE id = ?";
-        db.query(sql, [id])
-            .then(() => {
-                res.status(200).json({ message: "Categoría eliminada exitosamente" });
-            })
-            .catch((error) => {
-                res.status(500).json({ error: error.message });
-            });
+        const idNum = Number(req.params.id);
+
+        if (!req.params.id || Number.isNaN(idNum) || !Number.isInteger(idNum) || idNum <= 0) {
+            return res.status(400).json({ error: "El id debe ser un número mayor a 0" });
+        }
+
+        const sql = "UPDATE categorias SET eliminado = 1 WHERE id = ? AND eliminado = 0";
+        const [result] = await db.query(sql, [idNum]);
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ error: "Categoría no encontrada" });
+        }
+
+        res.status(200).json({ message: "Categoría eliminada exitosamente" });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
