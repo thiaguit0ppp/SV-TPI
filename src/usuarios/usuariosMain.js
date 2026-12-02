@@ -12,7 +12,8 @@ router.use(fileUpload({
     responseOnLimit: 'El archivo es demasiado grande. El tamaño máximo permitido es de 5MB.'
 }));
 
-router.get("/login", async (req, res) => {
+    
+router.post("/login", async (req, res) => {
     try {
         const { email, password } = req.body;
         const user = await validarCredenciales(email, password);

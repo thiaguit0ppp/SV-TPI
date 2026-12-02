@@ -1,4 +1,5 @@
 const express = require("express");
+const cors = require("cors");
 const app = express();
 
 const path = require('path'); 
@@ -18,6 +19,8 @@ const ubicacionesNegociosRouter = require("./ubicaciones/ubicacionesNegociosMain
 const ubicacionesUsuariosRouter = require("./ubicaciones/ubicacionesUsuariosMain");
 
 app.use(express.json());
+
+app.use(cors());
 
 app.use("/api/usuarios", usuariosRouter);
 app.use("/api/categorias", categoriasRouter);
