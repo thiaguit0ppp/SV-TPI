@@ -19,12 +19,25 @@ async function crearDetalles(pedidoId, detalles) {
             throw new Error("El parámetro detalles debe ser un array de objetos válido.");
         }
 
-        const values = detalles.map((det) => [
-            det.cantidad,
-            det.precio_unitario,
-            det.producto_id,
-            pedidoId
-        ]);
+        const values = await Promise.all(
+            detalles.map((det) =>
+                db.query(
+                    "SELECT precio FROM productos WHERE id = ? AND eliminado = 0 LIMIT 1",
+                    [det.producto_id]
+                ).then(([productos]) => {
+                    if (productos.length === 0) {
+                        throw new Error(`El producto con ID ${det.producto_id} no existe o está eliminado.`);
+                    }
+
+                    return [
+                        det.cantidad,
+                        productos[0].precio,
+                        det.producto_id,
+                        pedidoId
+                    ];
+                })
+            )
+        );
 
         const sql = "INSERT INTO detalle_pedidos (cantidad, precio_unitario, producto_id, pedido_id) VALUES ?";//Bulk insert
         const [result] = await db.query(sql, [values]);
