@@ -4,7 +4,7 @@ const fileUpload = require("express-fileupload");
 
 const { validarUsuario } = require("../middlewares/auth");
 
-const { verificarCategoria, verificarProducto, verificarPermisoNegocio } = require("./validaciones");
+const { verificarCategoria, verificarProducto, verificarPermisoNegocio } = require("./../validaciones/validaciones");
 
 const { guardarArchivo, reemplazarArchivo } = require("../gestionarImagenes/gestion");
 
