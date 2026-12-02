@@ -16,7 +16,7 @@ const verificarCategoria = async (categoria_id) => {
 const verificarProducto = async (producto_id) => {
 
     const sql = `
-        SELECT id, negocio_id
+        SELECT id, negocio_id, imagen_url
         FROM productos
         WHERE id = ? AND eliminado = 0
     `;
