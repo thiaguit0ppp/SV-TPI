@@ -13,11 +13,34 @@ router.use(fileUpload({
 
 router.get("/", async (req, res) => {
     try {
-        const sql = "SELECT * FROM negocios WHERE eliminado = 0";
-        const [rows] = await db.query(sql);
+        const { user_vendedor } = req.query;
+
+        let sql = "SELECT * FROM negocios WHERE eliminado = 0";
+        const params = [];
+
+        if (user_vendedor !== undefined) {
+            const vendedorId = Number(user_vendedor);
+
+            if ( vendedorId <= 0) {
+                return res.status(400).json({
+                    error: "user_vendedor debe ser un entero positivo"
+                });
+            }
+
+            sql += " AND user_vendedor = ?";
+            params.push(vendedorId);
+        }
+
+        const [rows] = await db.query(sql, params);
+
         return res.status(200).json(rows);
+
     } catch (error) {
-        return res.status(500).json({ error: error.message });
+        console.error("Error al obtener negocios:", error);
+
+        return res.status(500).json({
+            error: "Error interno del servidor"
+        });
     }
 });
 
@@ -63,6 +86,7 @@ router.get("/:id", async (req, res) => {
         return res.status(500).json({ error: error.message });
     }
 });
+
 
 router.post("/", validarUsuario([2]), async (req, res) => {
     try {
