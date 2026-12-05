@@ -5,6 +5,13 @@ const fileUpload = require('express-fileupload');
 const { validarCredenciales, hashPassword } = require("./login");
 const { generarToken, validarUsuario } = require("../middlewares/auth");
 const { guardarArchivo, reemplazarArchivo } = require("../gestionarImagenes/gestion");
+const {
+    verificarNegocioDeVendedor,
+    verificarUsuarioActivoPorEmail,
+    verificarVinculacionExistente,
+    verificarSolicitudPendiente,
+    verificarVinculacionAceptada
+} = require("../validaciones/validaciones");
 
 router.use(fileUpload({
     limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
@@ -27,13 +34,8 @@ router.post("/login", async (req, res) => {
 router.get("/", validarUsuario([1]), async (req, res) => {
     try {
         const sql = "SELECT * FROM usuarios WHERE eliminado = 0";
-        db.query(sql)
-            .then(([rows]) => {
-                res.status(200).json(rows);
-            })
-            .catch((error) => {
-                res.status(500).json({ error: error.message });
-            });
+        const [rows] = await db.query(sql);
+        res.status(200).json(rows);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -146,43 +148,25 @@ router.post("/empleados/solicitud", validarUsuario([2]), async (req, res) => {
         }
 
         // Verificar que el negocio pertenezca al vendedor autenticado
-        const [negocios] = await db.query(
-            `SELECT id FROM negocios
-             WHERE id = ? AND user_vendedor = ? AND eliminado = 0`,
-            [id_negocio, req.user.id]
-        );
-
-        if (negocios.length === 0) {
-            return res.status(404).json({
-                error: "No se encontró el negocio o no tienes permisos sobre él"
-            });
+        const negocioCheck = await verificarNegocioDeVendedor(id_negocio, req.user.id);
+        if (!negocioCheck.ok) {
+            return res.status(negocioCheck.status).json({ error: negocioCheck.error });
         }
 
         // Buscar al empleado por email
-        const [usuarios] = await db.query(
-            "SELECT id FROM usuarios WHERE email = ? AND eliminado = 0",
-            [email]
-        );
-
-        if (usuarios.length === 0) {
-            return res.status(404).json({
-                error: "No se encontró un usuario con ese email"
-            });
+        const usuarioCheck = await verificarUsuarioActivoPorEmail(email);
+        if (!usuarioCheck.ok) {
+            return res.status(usuarioCheck.status).json({ error: usuarioCheck.error });
         }
 
-        const id_empleado = usuarios[0].id;
+        const id_empleado = usuarioCheck.usuario.id;
 
         // Comprobar si ya existe una vinculación
-        const [vinculaciones] = await db.query(
-            `SELECT id, estado FROM empleados_negocios
-             WHERE usuario_id = ? AND negocio_id = ?`,
-            [id_empleado, id_negocio]
-        );
-
-        if (vinculaciones.length > 0) {
-            return res.status(409).json({
-                error: "Ya existe una solicitud o vinculación con este negocio",
-                estado: vinculaciones[0].estado
+        const vinculacionCheck = await verificarVinculacionExistente(id_empleado, id_negocio);
+        if (!vinculacionCheck.ok) {
+            return res.status(vinculacionCheck.status).json({
+                error: vinculacionCheck.error,
+                estado: vinculacionCheck.estado
             });
         }
 
@@ -311,23 +295,9 @@ router.put("/empleados/respuesta", validarUsuario([3]), async (req, res) => {
         }
 
         // Buscar la solicitud pendiente
-        const sql = `
-            SELECT id
-            FROM empleados_negocios
-            WHERE usuario_id = ?
-              AND negocio_id = ?
-              AND estado = 'pendiente'
-        `;
-
-        const [solicitudes] = await db.query(sql, [
-            id_empleado,
-            id_negocio
-        ]);
-
-        if (solicitudes.length === 0) {
-            return res.status(404).json({
-                error: "No existe una solicitud pendiente para este negocio"
-            });
+        const solicitudCheck = await verificarSolicitudPendiente(id_empleado, id_negocio);
+        if (!solicitudCheck.ok) {
+            return res.status(solicitudCheck.status).json({ error: solicitudCheck.error });
         }
 
         // Actualizar solicitud
@@ -335,7 +305,7 @@ router.put("/empleados/respuesta", validarUsuario([3]), async (req, res) => {
             `UPDATE empleados_negocios
              SET estado = ?
              WHERE id = ?`,
-            [respuesta, solicitudes[0].id]
+            [respuesta, solicitudCheck.solicitud.id]
         );
 
         const message = respuesta === "aceptada"
@@ -366,46 +336,23 @@ router.put("/empleados/desvincular", validarUsuario([2]), async (req, res) => {
         }
 
         // Verificar que el negocio pertenezca al vendedor autenticado
-        const [negocios] = await db.query(
-            `SELECT id FROM negocios
-             WHERE id = ? AND user_vendedor = ? AND eliminado = 0`,
-            [id_negocio, req.user.id]
-        );
-
-        if (negocios.length === 0) {
-            return res.status(404).json({
-                error: "No se encontró el negocio o no tienes permisos sobre él"
-            });
+        const negocioCheck = await verificarNegocioDeVendedor(id_negocio, req.user.id);
+        if (!negocioCheck.ok) {
+            return res.status(negocioCheck.status).json({ error: negocioCheck.error });
         }
 
         // Buscar al empleado por email
-        const [usuarios] = await db.query(
-            `SELECT id FROM usuarios
-             WHERE email = ? AND eliminado = 0`,
-            [email]
-        );
-
-        if (usuarios.length === 0) {
-            return res.status(404).json({
-                error: "No se encontró un usuario con ese email"
-            });
+        const usuarioCheck = await verificarUsuarioActivoPorEmail(email);
+        if (!usuarioCheck.ok) {
+            return res.status(usuarioCheck.status).json({ error: usuarioCheck.error });
         }
 
-        const id_empleado = usuarios[0].id;
+        const id_empleado = usuarioCheck.usuario.id;
 
         // Verificar que exista una vinculación aceptada
-        const [vinculaciones] = await db.query(
-            `SELECT id FROM empleados_negocios
-             WHERE usuario_id = ?
-               AND negocio_id = ?
-               AND estado = 'aceptada'`,
-            [id_empleado, id_negocio]
-        );
-
-        if (vinculaciones.length === 0) {
-            return res.status(404).json({
-                error: "El empleado no está vinculado a este negocio"
-            });
+        const vinculacionCheck = await verificarVinculacionAceptada(id_empleado, id_negocio);
+        if (!vinculacionCheck.ok) {
+            return res.status(vinculacionCheck.status).json({ error: vinculacionCheck.error });
         }
 
         // Desvincular al empleado
@@ -434,14 +381,8 @@ router.delete("/:id", validarUsuario([1]), async (req, res) => {
     try {
         const { id } = req.params;
         const sql = "UPDATE usuarios SET eliminado = 1 WHERE id = ?";
-
-        db.query(sql, [id])
-            .then(() => {
-                res.status(200).json({ message: "Usuario eliminado con éxito" })
-            })
-            .catch((error) => {
-                res.status(500).json({ error: error.message })
-            })
+        await db.query(sql, [id]);
+        res.status(200).json({ message: "Usuario eliminado con éxito" });
     } catch (error) {
         res.status(500).json({ error: error.message })
     }

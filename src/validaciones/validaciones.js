@@ -100,9 +100,109 @@ const verificarPermisoNegocio = async (usuario, negocio_id) => {
     };
 };
 
+async function verificarNegocioDeVendedor(idNegocio, vendedorId) {
+    const [negocios] = await db.query(
+        `SELECT id FROM negocios
+         WHERE id = ? AND user_vendedor = ? AND eliminado = 0`,
+        [idNegocio, vendedorId]
+    );
+
+    if (negocios.length === 0) {
+        return {
+            ok: false,
+            status: 404,
+            error: "No se encontró el negocio o no tienes permisos sobre él"
+        };
+    }
+
+    return { ok: true, negocio: negocios[0] };
+}
+
+async function verificarUsuarioActivoPorEmail(email) {
+    const [usuarios] = await db.query(
+        `SELECT id FROM usuarios
+         WHERE email = ? AND eliminado = 0`,
+        [String(email).trim().toLowerCase()]
+    );
+
+    if (usuarios.length === 0) {
+        return {
+            ok: false,
+            status: 404,
+            error: "No se encontró un usuario con ese email"
+        };
+    }
+
+    return { ok: true, usuario: usuarios[0] };
+}
+
+async function verificarVinculacionExistente(usuarioId, negocioId) {
+    const [vinculaciones] = await db.query(
+        `SELECT id, estado FROM empleados_negocios
+         WHERE usuario_id = ? AND negocio_id = ?`,
+        [usuarioId, negocioId]
+    );
+
+    if (vinculaciones.length > 0) {
+        return {
+            ok: false,
+            status: 409,
+            error: "Ya existe una solicitud o vinculación con este negocio",
+            estado: vinculaciones[0].estado
+        };
+    }
+
+    return { ok: true };
+}
+
+async function verificarSolicitudPendiente(usuarioId, negocioId) {
+    const [solicitudes] = await db.query(
+        `SELECT id
+         FROM empleados_negocios
+         WHERE usuario_id = ?
+           AND negocio_id = ?
+           AND estado = 'pendiente'`,
+        [usuarioId, negocioId]
+    );
+
+    if (solicitudes.length === 0) {
+        return {
+            ok: false,
+            status: 404,
+            error: "No existe una solicitud pendiente para este negocio"
+        };
+    }
+
+    return { ok: true, solicitud: solicitudes[0] };
+}
+
+async function verificarVinculacionAceptada(usuarioId, negocioId) {
+    const [vinculaciones] = await db.query(
+        `SELECT id FROM empleados_negocios
+         WHERE usuario_id = ?
+           AND negocio_id = ?
+           AND estado = 'aceptada'`,
+        [usuarioId, negocioId]
+    );
+
+    if (vinculaciones.length === 0) {
+        return {
+            ok: false,
+            status: 404,
+            error: "El empleado no está vinculado a este negocio"
+        };
+    }
+
+    return { ok: true, vinculacion: vinculaciones[0] };
+}
 
 module.exports = {
     verificarCategoria,
     verificarProducto,
-    verificarPermisoNegocio
+    verificarPermisoNegocio,
+    verificarNegocioDeVendedor,
+    verificarUsuarioActivoPorEmail,
+    verificarVinculacionExistente,
+    verificarSolicitudPendiente,
+    verificarVinculacionAceptada
 };
