@@ -5,11 +5,80 @@ const { validarUsuario } = require("../middlewares/auth");
 
 router.get("/", async (req, res) => {
     try {
-        const sql = "SELECT * FROM categorias WHERE eliminado = 0";
-        const [rows] = await db.query(sql);
-        res.status(200).json(rows);
+        const pagina = Number(req.query.pagina) || 1;
+        const limit = Number(req.query.limit) || 10;
+        const busqueda = req.query.busqueda?.trim() || "";
+        const orden = (req.query.orden || "ASC").toUpperCase();
+
+        if (pagina <= 0 || limit <= 0) {
+            return res.status(400).json({
+                error: "Los parámetros pagina y limit deben ser mayores a cero"
+            });
+        }
+
+        // Validar dirección de ordenamiento 
+        if (!["ASC", "DESC"].includes(orden)) {
+            return res.status(400).json({
+                error: "La dirección debe ser ASC o DESC"
+            });
+        }   
+
+        const offset = (pagina - 1) * limit;
+
+        const condicionBusqueda = busqueda
+            ? "AND nombre_cat LIKE ?"
+            : "";
+
+        const parametrosBusqueda = busqueda
+            ? [`%${busqueda}%`]
+            : [];
+
+        // Consultar cantidad de categorías filtradas
+        const sqlCantidad = `
+            SELECT COUNT(*) AS total
+            FROM categorias
+            WHERE eliminado = 0
+            ${condicionBusqueda}
+        `;
+
+        const [consultaCantidad] = await db.query(
+            sqlCantidad,
+            parametrosBusqueda
+        );
+
+        const cantidadRegistros = Number(consultaCantidad[0].total);
+        const totalPaginas = Math.ceil(cantidadRegistros / limit);
+
+        // Consultar categorías ordenadas y paginadas
+        const sql = `
+            SELECT nombre_cat, id
+            FROM categorias
+            WHERE eliminado = 0
+            ${condicionBusqueda}
+            ORDER BY nombre_cat ${orden}, id ASC
+            LIMIT ? OFFSET ?
+        `;
+
+        const [categorias] = await db.query(sql, [
+            ...parametrosBusqueda,
+            limit,
+            offset
+        ]);
+
+        return res.status(200).json({
+            pagina,
+            limit,
+            cantidadRegistros,
+            totalPaginas,
+            offset,
+            orden,
+            data: categorias
+        });
+
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        return res.status(500).json({
+            error: error.message
+        });
     }
 });
 
