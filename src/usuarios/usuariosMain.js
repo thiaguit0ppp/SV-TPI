@@ -19,7 +19,7 @@ router.use(fileUpload({
     responseOnLimit: 'El archivo es demasiado grande. El tamaño máximo permitido es de 5MB.'
 }));
 
-    
+
 router.post("/login", async (req, res) => {
     try {
         const { email, password } = req.body;
@@ -192,12 +192,19 @@ router.post("/empleados/solicitud", validarUsuario([2]), async (req, res) => {
 router.put("/", validarUsuario([2, 3, 4]), async (req, res) => {
     try {
         const id = req.user.id;
-        const { nombre, apellido, dni, email, fecha_nacimiento, password } = req.body;
+        const { nombre, apellido } = req.body;
         const img = req.files?.imagen;
 
-        // Actualizar imagen si se recibió una
-        let imagen_url = null;
+        if (!nombre || !apellido || String(nombre).trim() === "" || String(apellido).trim() === "") {
+            return res.status(400).json({
+                error: "El nombre y el apellido son obligatorios y no pueden estar vacíos"
+            });
+        }
+        
+        const campos = ["nombre = ?", "apellido = ?"];
+        const parametros = [nombre, apellido];
 
+        // Actualizar imagen si se recibió una
         if (img) {
             // Obtener imagen anterior
             const [usuarios] = await db.query(
@@ -207,58 +214,21 @@ router.put("/", validarUsuario([2, 3, 4]), async (req, res) => {
 
             const nombreArchivo = await reemplazarArchivo(
                 img,
-                usuarios[0].imagen_url,
+                usuarios[0]?.imagen_url,
                 id,
                 'usuarios'
             );
 
-            imagen_url = `/uploads/usuarios/${nombreArchivo}`;
+            campos.push("imagen_url = ?");
+            parametros.push(`/uploads/usuarios/${nombreArchivo}`);
         }
-
-        const hashedPassword = await hashPassword(password);
 
         // Actualizar usuario
-        let sql;
-        let parametros;
-
-        if (img) {
-            sql = `
-                UPDATE usuarios
-                SET nombre = ?, apellido = ?, dni = ?, email = ?,
-                    fecha_nacimiento = ?, password_hash = ?, imagen_url = ?
-                WHERE id = ?
-            `;
-
-            parametros = [
-                nombre,
-                apellido,
-                dni,
-                email,
-                fecha_nacimiento,
-                hashedPassword,
-                imagen_url,
-                id
-            ];
-        } else {
-            sql = `
-                UPDATE usuarios
-                SET nombre = ?, apellido = ?, dni = ?, email = ?,
-                    fecha_nacimiento = ?, password_hash = ?
-                WHERE id = ?
-            `;
-
-            parametros = [
-                nombre,
-                apellido,
-                dni,
-                email,
-                fecha_nacimiento,
-                hashedPassword,
-                id
-            ];
-        }
-
-        await db.query(sql, parametros);
+        parametros.push(id);
+        await db.query(
+            `UPDATE usuarios SET ${campos.join(", ")} WHERE id = ?`,
+            parametros
+        );
 
         return res.status(200).json({
             message: "Usuario actualizado con éxito"
@@ -382,7 +352,7 @@ router.delete("/:id", validarUsuario([1]), async (req, res) => {
         const { id } = req.params;
         const sql = "UPDATE usuarios SET eliminado = 1 WHERE id = ?";
 
-        if(!id || Number(id)<=0){
+        if (!id || Number(id) <= 0) {
             return res.status(400).json({
                 error: "Id requerido o invalido"
             });
