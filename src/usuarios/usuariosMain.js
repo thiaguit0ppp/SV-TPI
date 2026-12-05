@@ -154,7 +154,7 @@ router.post("/empleados/solicitud", validarUsuario([2]), async (req, res) => {
         }
 
         // Buscar al empleado por email
-        const usuarioCheck = await verificarUsuarioActivoPorEmail(email);
+        const usuarioCheck = await verificarUsuarioActivoPorEmail(email, 3);
         if (!usuarioCheck.ok) {
             return res.status(usuarioCheck.status).json({ error: usuarioCheck.error });
         }
@@ -342,7 +342,7 @@ router.put("/empleados/desvincular", validarUsuario([2]), async (req, res) => {
         }
 
         // Buscar al empleado por email
-        const usuarioCheck = await verificarUsuarioActivoPorEmail(email);
+        const usuarioCheck = await verificarUsuarioActivoPorEmail(email, 3);
         if (!usuarioCheck.ok) {
             return res.status(usuarioCheck.status).json({ error: usuarioCheck.error });
         }
@@ -381,6 +381,13 @@ router.delete("/:id", validarUsuario([1]), async (req, res) => {
     try {
         const { id } = req.params;
         const sql = "UPDATE usuarios SET eliminado = 1 WHERE id = ?";
+
+        if(!id || Number(id)<=0){
+            return res.status(400).json({
+                error: "Id requerido o invalido"
+            });
+        }
+
         await db.query(sql, [id]);
         res.status(200).json({ message: "Usuario eliminado con éxito" });
     } catch (error) {

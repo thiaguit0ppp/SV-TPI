@@ -118,18 +118,22 @@ async function verificarNegocioDeVendedor(idNegocio, vendedorId) {
     return { ok: true, negocio: negocios[0] };
 }
 
-async function verificarUsuarioActivoPorEmail(email) {
-    const [usuarios] = await db.query(
-        `SELECT id FROM usuarios
-         WHERE email = ? AND eliminado = 0`,
-        [String(email).trim().toLowerCase()]
-    );
+async function verificarUsuarioActivoPorEmail(email, rol) {
+    let sql = `SELECT id FROM usuarios WHERE email = ? AND eliminado = 0`
+    
+    let parametros = [String(email).trim().toLowerCase()]
+    if(rol){
+        sql += ` AND rol_id = ?`
+        parametros.push(rol)
+    }
+        
+    const [usuarios] = await db.query(sql, parametros);
 
     if (usuarios.length === 0) {
         return {
             ok: false,
             status: 404,
-            error: "No se encontró un usuario con ese email"
+            error: "No se encontró un usuario con ese email y rol"
         };
     }
 
