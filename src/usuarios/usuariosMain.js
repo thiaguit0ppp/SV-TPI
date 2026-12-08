@@ -12,7 +12,7 @@ router.use(fileUpload({
     responseOnLimit: 'El archivo es demasiado grande. El tamaño máximo permitido es de 5MB.'
 }));
 
-    
+//logearse
 router.post("/login", async (req, res) => {
     try {
         const { email, password } = req.body;
@@ -24,6 +24,7 @@ router.post("/login", async (req, res) => {
     }
 });
 
+//Obtener todos los usuarios (admin)
 router.get("/", validarUsuario([1]), async (req, res) => {
     try {
         const sql = "SELECT * FROM usuarios WHERE eliminado = 0";
@@ -71,6 +72,7 @@ router.get("/empleados/solicitudes", validarUsuario([3]), async (req, res) => {
     }
 });
 
+//Crear usuario
 router.post("/", async (req, res) => {
     try {
         const { nombre, apellido, dni, email, fecha_nacimiento, password, rol_id } = req.body;
@@ -204,7 +206,7 @@ router.post("/empleados/solicitud", validarUsuario([2]), async (req, res) => {
     }
 });
 
-
+//Editar usuario
 router.put("/", validarUsuario([2, 3, 4]), async (req, res) => {
     try {
         const id = req.user.id;

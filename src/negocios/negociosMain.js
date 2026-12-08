@@ -13,9 +13,42 @@ router.use(fileUpload({
 
 router.get("/", async (req, res) => {
     try {
-        const sql = "SELECT * FROM negocios WHERE eliminado = 0";
-        const [rows] = await db.query(sql);
-        return res.status(200).json(rows);
+        const sqlNegocios = "SELECT * FROM negocios WHERE eliminado = 0";
+        const [negocios] = await db.query(sqlNegocios);
+
+        if (negocios.length === 0) {
+            return res.status(200).json([]);
+        }
+
+        const ids = negocios.map((n) => n.id);
+        const [horarios] = await db.query(
+            `SELECT id, negocio_id, dia, horario_apertura, horario_clausura, activo
+             FROM tablero_horarios
+             WHERE negocio_id IN (?)
+             ORDER BY FIELD(dia, 'L', 'MA', 'MI', 'J', 'V', 'S', 'D')`,
+            [ids]
+        );
+
+        const horariosPorNegocio = new Map();
+        for (const horario of horarios) {
+            if (!horariosPorNegocio.has(horario.negocio_id)) {
+                horariosPorNegocio.set(horario.negocio_id, []);
+            }
+            horariosPorNegocio.get(horario.negocio_id).push({
+                id: horario.id,
+                dia: horario.dia,
+                horario_apertura: horario.horario_apertura,
+                horario_clausura: horario.horario_clausura,
+                activo: horario.activo
+            });
+        }
+
+        const resultado = negocios.map((negocio) => ({
+            ...negocio,
+            horarios: horariosPorNegocio.get(negocio.id) ?? []
+        }));
+
+        return res.status(200).json(resultado);
     } catch (error) {
         return res.status(500).json({ error: error.message });
     }
@@ -26,9 +59,9 @@ router.get("/:id", async (req, res) => {
         const { id } = req.params;
 
         const negocioIdNum = Number(id);
-        if (!id) {
+        if (!id || Number.isNaN(negocioIdNum)) {
             return res.status(400).json({
-                error: "Se requiere un id de negocio"
+                error: "Se requiere un id de negocio válido"
             });
         }
 
