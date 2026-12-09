@@ -13,8 +13,17 @@ router.use(fileUpload({
 
 router.get("/", async (req, res) => {
     try {
-        const sqlNegocios = "SELECT * FROM negocios WHERE eliminado = 0";
-        const [negocios] = await db.query(sqlNegocios);
+        const limite = Number(req.query.limit);
+        let sqlNegocios = "SELECT * FROM negocios WHERE eliminado = 0";
+        const params = [];
+
+        // Si llega un limite valido en la URL, restringe la cantidad de negocios
+        if (Number.isInteger(limite) && limite > 0) {
+            sqlNegocios += " LIMIT ?";
+            params.push(limite);
+        }
+
+        const [negocios] = await db.query(sqlNegocios, params);
 
         if (negocios.length === 0) {
             return res.status(200).json([]);
@@ -166,7 +175,6 @@ router.post("/", validarUsuario([2]), async (req, res) => {
     }
 });
 
-
 router.put("/:id", validarUsuario([2]), async (req, res) => {
     try {
         const { id } = req.params;
@@ -253,7 +261,6 @@ router.put("/:id", validarUsuario([2]), async (req, res) => {
         return res.status(500).json({ error: error.message });
     }
 });
-
 
 router.delete("/:id", validarUsuario([2]), async (req, res) => {
     try {
