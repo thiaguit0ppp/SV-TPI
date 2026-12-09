@@ -5,8 +5,17 @@ const { validarUsuario } = require("../middlewares/auth");
 
 router.get("/", async (req, res) => {
     try {
-        const sql = "SELECT * FROM categorias WHERE eliminado = 0";
-        const [rows] = await db.query(sql);
+        const limite = Number(req.query.limit);
+        let sql = "SELECT id, nombre_cat FROM categorias WHERE eliminado = 0";
+        const params = [];
+        
+        // Si llega un limite valido en la URL, restringe la cantidad de categorias
+        if (Number.isInteger(limite) && limite > 0) {
+            sql += " LIMIT ?";
+            params.push(limite);
+        }
+
+        const [rows] = await db.query(sql, params);
         res.status(200).json(rows);
     } catch (error) {
         res.status(500).json({ error: error.message });
