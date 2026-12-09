@@ -206,77 +206,75 @@ router.post("/empleados/solicitud", validarUsuario([2]), async (req, res) => {
     }
 });
 
-//Editar usuario
+// Edita nombre, apellido, fecha de nacimiento e imagen del usuario autenticado
 router.put("/", validarUsuario([2, 3, 4]), async (req, res) => {
     try {
         const id = req.user.id;
-        const { nombre, apellido, dni, email, fecha_nacimiento, password } = req.body;
+        const { nombre, apellido, fecha_nacimiento } = req.body;
         const img = req.files?.imagen;
 
-        // Actualizar imagen si se recibió una
-        let imagen_url = null;
+        // Verifica que lleguen los datos obligatorios
+        if (!nombre || !apellido || !fecha_nacimiento) {
+            return res.status(400).json({
+                error: "Nombre, apellido y fecha de nacimiento son obligatorios."
+            });
+        }
 
+        // Valida que nombre y apellido no sean solo espacios
+        if (String(nombre).trim() === "" || String(apellido).trim() === "") {
+            return res.status(400).json({
+                error: "El nombre y el apellido no pueden estar vacíos."
+            });
+        }
+
+        // Valida que la fecha de nacimiento sea valida y no sea futura
+        const fecha = new Date(fecha_nacimiento);
+        if (Number.isNaN(fecha.getTime()) || fecha > new Date()) {
+            return res.status(400).json({
+                error: "La fecha de nacimiento no es válida."
+            });
+        }
+
+        // Si se subio una imagen nueva, reemplaza la anterior en el servidor
         if (img) {
-            // Obtener imagen anterior
             const [usuarios] = await db.query(
-                "SELECT imagen_url FROM usuarios WHERE id = ?",
+                "SELECT imagen_url FROM usuarios WHERE id = ? AND eliminado = 0",
                 [id]
             );
+
+            if (usuarios.length === 0) {
+                return res.status(404).json({ error: "No se encontró el usuario." });
+            }
 
             const nombreArchivo = await reemplazarArchivo(
                 img,
                 usuarios[0].imagen_url,
                 id,
-                'usuarios'
+                "usuarios"
             );
 
-            imagen_url = `/uploads/usuarios/${nombreArchivo}`;
+            const imagen_url = `/uploads/usuarios/${nombreArchivo}`;
+
+            await db.query(
+                `UPDATE usuarios
+                 SET nombre = ?, apellido = ?, fecha_nacimiento = ?, imagen_url = ?
+                 WHERE id = ? AND eliminado = 0`,
+                [String(nombre).trim(), String(apellido).trim(), fecha_nacimiento, imagen_url, id]
+            );
+
+            return res.status(200).json({
+                message: "Usuario actualizado con éxito",
+                imagen_url
+            });
         }
 
-        const hashedPassword = await hashPassword(password);
-
-        // Actualizar usuario
-        let sql;
-        let parametros;
-
-        if (img) {
-            sql = `
-                UPDATE usuarios
-                SET nombre = ?, apellido = ?, dni = ?, email = ?,
-                    fecha_nacimiento = ?, password_hash = ?, imagen_url = ?
-                WHERE id = ?
-            `;
-
-            parametros = [
-                nombre,
-                apellido,
-                dni,
-                email,
-                fecha_nacimiento,
-                hashedPassword,
-                imagen_url,
-                id
-            ];
-        } else {
-            sql = `
-                UPDATE usuarios
-                SET nombre = ?, apellido = ?, dni = ?, email = ?,
-                    fecha_nacimiento = ?, password_hash = ?
-                WHERE id = ?
-            `;
-
-            parametros = [
-                nombre,
-                apellido,
-                dni,
-                email,
-                fecha_nacimiento,
-                hashedPassword,
-                id
-            ];
-        }
-
-        await db.query(sql, parametros);
+        // Si no se envio imagen nueva, actualiza solo los datos de texto
+        await db.query(
+            `UPDATE usuarios
+             SET nombre = ?, apellido = ?, fecha_nacimiento = ?
+             WHERE id = ? AND eliminado = 0`,
+            [String(nombre).trim(), String(apellido).trim(), fecha_nacimiento, id]
+        );
 
         return res.status(200).json({
             message: "Usuario actualizado con éxito"
