@@ -86,6 +86,11 @@ router.post("/", async (req, res) => {
             return res.status(400).json({ error: "El nombre y el apellido no pueden estar vacíos." });
         }
 
+        const dniLimpio = String(dni).trim();
+        if (!/^\d+$/.test(dniLimpio) || dniLimpio.length < 8) {
+            return res.status(400).json({ error: "El DNI debe ser numérico y tener al menos 8 caracteres." });
+        }
+
         if (String(password).length < 5) {
             return res.status(400).json({ error: "La contraseña debe tener al menos 5 caracteres." });
         }
@@ -106,7 +111,7 @@ router.post("/", async (req, res) => {
         const [rows] = await db.query(sql, [
             String(nombre).trim(),
             String(apellido).trim(),
-            String(dni).trim(),
+            dniLimpio,
             String(email).trim().toLowerCase(),
             fecha_nacimiento,
             hashedPassword,
