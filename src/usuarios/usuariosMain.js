@@ -19,7 +19,6 @@ router.use(fileUpload({
     responseOnLimit: 'El archivo es demasiado grande. El tamaño máximo permitido es de 5MB.'
 }));
 
-
 router.post("/login", async (req, res) => {
     try {
         const { email, password } = req.body;
@@ -31,6 +30,7 @@ router.post("/login", async (req, res) => {
     }
 });
 
+//Obtener todos los usuarios (admin)
 router.get("/", validarUsuario([1]), async (req, res) => {
     try {
         const sql = "SELECT * FROM usuarios WHERE eliminado = 0";
@@ -73,6 +73,7 @@ router.get("/empleados/solicitudes", validarUsuario([3]), async (req, res) => {
     }
 });
 
+//Crear usuario
 router.post("/", async (req, res) => {
     try {
         const { nombre, apellido, dni, email, fecha_nacimiento, password, rol_id } = req.body;
@@ -84,6 +85,11 @@ router.post("/", async (req, res) => {
 
         if (String(nombre).trim() === "" || String(apellido).trim() === "") {
             return res.status(400).json({ error: "El nombre y el apellido no pueden estar vacíos." });
+        }
+
+        const dniLimpio = String(dni).trim();
+        if (!/^\d+$/.test(dniLimpio) || dniLimpio.length < 8) {
+            return res.status(400).json({ error: "El DNI debe ser numérico y tener al menos 8 caracteres." });
         }
 
         if (String(password).length < 5) {
@@ -106,7 +112,7 @@ router.post("/", async (req, res) => {
         const [rows] = await db.query(sql, [
             String(nombre).trim(),
             String(apellido).trim(),
-            String(dni).trim(),
+            dniLimpio,
             String(email).trim().toLowerCase(),
             fecha_nacimiento,
             hashedPassword,
@@ -188,46 +194,74 @@ router.post("/empleados/solicitud", validarUsuario([2]), async (req, res) => {
     }
 });
 
-
+// Edita nombre, apellido, fecha de nacimiento e imagen del usuario autenticado
 router.put("/", validarUsuario([2, 3, 4]), async (req, res) => {
     try {
         const id = req.user.id;
-        const { nombre, apellido } = req.body;
+        const { nombre, apellido, fecha_nacimiento } = req.body;
         const img = req.files?.imagen;
 
-        if (!nombre || !apellido || String(nombre).trim() === "" || String(apellido).trim() === "") {
+        // Verifica que lleguen los datos obligatorios
+        if (!nombre || !apellido || !fecha_nacimiento) {
             return res.status(400).json({
-                error: "El nombre y el apellido son obligatorios y no pueden estar vacíos"
+                error: "Nombre, apellido y fecha de nacimiento son obligatorios."
             });
         }
-        
-        const campos = ["nombre = ?", "apellido = ?"];
-        const parametros = [nombre, apellido];
 
-        // Actualizar imagen si se recibió una
+        // Valida que nombre y apellido no sean solo espacios
+        if (String(nombre).trim() === "" || String(apellido).trim() === "") {
+            return res.status(400).json({
+                error: "El nombre y el apellido no pueden estar vacíos."
+            });
+        }
+
+        // Valida que la fecha de nacimiento sea valida y no sea futura
+        const fecha = new Date(fecha_nacimiento);
+        if (Number.isNaN(fecha.getTime()) || fecha > new Date()) {
+            return res.status(400).json({
+                error: "La fecha de nacimiento no es válida."
+            });
+        }
+
+        // Si se subio una imagen nueva, reemplaza la anterior en el servidor
         if (img) {
-            // Obtener imagen anterior
             const [usuarios] = await db.query(
-                "SELECT imagen_url FROM usuarios WHERE id = ?",
+                "SELECT imagen_url FROM usuarios WHERE id = ? AND eliminado = 0",
                 [id]
             );
+
+            if (usuarios.length === 0) {
+                return res.status(404).json({ error: "No se encontró el usuario." });
+            }
 
             const nombreArchivo = await reemplazarArchivo(
                 img,
                 usuarios[0]?.imagen_url,
                 id,
-                'usuarios'
+                "usuarios"
             );
 
-            campos.push("imagen_url = ?");
-            parametros.push(`/uploads/usuarios/${nombreArchivo}`);
+            const imagen_url = `/uploads/usuarios/${nombreArchivo}`;
+
+            await db.query(
+                `UPDATE usuarios
+                 SET nombre = ?, apellido = ?, fecha_nacimiento = ?, imagen_url = ?
+                 WHERE id = ? AND eliminado = 0`,
+                [String(nombre).trim(), String(apellido).trim(), fecha_nacimiento, imagen_url, id]
+            );
+
+            return res.status(200).json({
+                message: "Usuario actualizado con éxito",
+                imagen_url
+            });
         }
 
-        // Actualizar usuario
-        parametros.push(id);
+        // Si no se envio imagen nueva, actualiza solo los datos de texto
         await db.query(
-            `UPDATE usuarios SET ${campos.join(", ")} WHERE id = ?`,
-            parametros
+            `UPDATE usuarios
+             SET nombre = ?, apellido = ?, fecha_nacimiento = ?
+             WHERE id = ? AND eliminado = 0`,
+            [String(nombre).trim(), String(apellido).trim(), fecha_nacimiento, id]
         );
 
         return res.status(200).json({

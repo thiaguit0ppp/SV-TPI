@@ -17,10 +17,48 @@ router.use(fileUpload({
 
 router.get("/", async (req, res) => {
     try {
-        const sql = "SELECT * FROM productos WHERE eliminado = 0";
-        const [rows] = await db.query(sql);
+        const limite = Number(req.query.limit);
+        let sql = "SELECT * FROM productos WHERE eliminado = 0";
+        const params = [];
+
+        if (Number.isInteger(limite) && limite > 0) {
+            sql += " LIMIT ?";
+            params.push(limite);
+        }
+
+        const [rows] = await db.query(sql, params);
 
         return res.status(200).json(rows);
+    } catch (error) {
+        return res.status(500).json({ error: error.message });
+    }
+});
+
+router.get("/:id", async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        const productoIdNum = Number(id);
+        if (!id || Number.isNaN(productoIdNum)) {
+            return res.status(400).json({
+                error: "Se requiere un id de producto válido"
+            });
+        }
+
+        const [productos] = await db.query(
+            `SELECT *
+             FROM productos
+             WHERE id = ? AND eliminado = 0`,
+            [productoIdNum]
+        );
+
+        if (productos.length === 0) {
+            return res.status(404).json({
+                error: "No se encontró el producto"
+            });
+        }
+
+        return res.status(200).json(productos[0]);
     } catch (error) {
         return res.status(500).json({ error: error.message });
     }
