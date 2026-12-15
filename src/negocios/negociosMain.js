@@ -300,6 +300,13 @@ router.delete("/:id", validarUsuario([2]), async (req, res) => {
 
         await db.query(sql, [id, id_usuario]);
 
+        await db.query(
+            `UPDATE productos
+             SET eliminado = 1
+             WHERE negocio_id = ? AND eliminado = 0`,
+            [id]
+        );
+
         return res.status(200).json({
             message: "Negocio eliminado con éxito"
         });
