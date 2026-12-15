@@ -33,11 +33,174 @@ router.post("/login", async (req, res) => {
 //Obtener todos los usuarios (admin)
 router.get("/", validarUsuario([1]), async (req, res) => {
     try {
-        const sql = "SELECT * FROM usuarios WHERE eliminado = 0";
-        const [rows] = await db.query(sql);
-        res.status(200).json(rows);
+        const pagina = Number(req.query.pagina) || 1;
+        const limit = Number(req.query.limit) || 10;
+
+        const busqueda = req.query.busqueda?.trim() || "";
+
+        const fechaDesde = req.query.fechaDesde || "";
+        const fechaHasta = req.query.fechaHasta || "";
+
+        const estado = req.query.estado ?? "todos";
+        const rol_id = Number(req.query.rol_id);
+
+        const ordenarPor = (req.query.ordenarPor || "nombre").toLowerCase();
+        const orden = (req.query.orden || "ASC").toUpperCase();
+
+        // Validar rol obligatorio
+        if (!["2", "3", "4"].includes(req.query.rol_id)) {
+            return res.status(400).json({
+                error: "El rol_id es obligatorio y debe ser 2, 3 o 4"
+            });
+        }
+
+        // Validar paginación
+        if (
+            !Number.isInteger(pagina) ||
+            !Number.isInteger(limit) ||
+            pagina <= 0 ||
+            limit <= 0
+        ) {
+            return res.status(400).json({
+                error: "Los parámetros pagina y limit deben ser enteros mayores a cero"
+            });
+        }
+
+        // Validar dirección de ordenamiento
+        if (!["ASC", "DESC"].includes(orden)) {
+            return res.status(400).json({
+                error: "La dirección debe ser ASC o DESC"
+            });
+        }
+
+        // Validar columna de ordenamiento
+        const columnasPermitidas = [
+            "nombre",
+            "apellido",
+            "email",
+            "dni",
+            "created_at",
+            "eliminado"
+        ];
+
+        if (!columnasPermitidas.includes(ordenarPor)) {
+            return res.status(400).json({
+                error: "Columna de ordenamiento no permitida"
+            });
+        }
+
+        // Validar estado
+        if (!["0", "1", "todos"].includes(String(estado))) {
+            return res.status(400).json({
+                error: "El estado debe ser 0, 1 o todos"
+            });
+        }
+
+        const offset = (pagina - 1) * limit;
+
+        // Construcción dinámica de filtros
+        const condiciones = ["rol_id = ?"];
+        const parametros = [rol_id];
+
+        // Búsqueda por nombre, apellido, email o DNI
+        if (busqueda) {
+            condiciones.push(`
+                (
+                    nombre LIKE ?
+                    OR apellido LIKE ?
+                    OR CONCAT(nombre, ' ', apellido) LIKE ?
+                    OR email LIKE ?
+                    OR dni LIKE ?
+                )
+            `);
+
+            parametros.push(
+                `%${busqueda}%`,
+                `%${busqueda}%`,
+                `%${busqueda}%`,
+                `%${busqueda}%`,
+                `%${busqueda}%`
+            );
+        }
+
+        // Filtro por fecha de registro
+        if (fechaDesde) {
+            condiciones.push("created_at >= ?");
+            parametros.push(fechaDesde);
+        }
+
+        if (fechaHasta) {
+            condiciones.push("created_at < DATE_ADD(?, INTERVAL 1 DAY)");
+            parametros.push(fechaHasta);
+        }
+
+        // Filtro por estado de eliminación
+        if (estado !== "todos") {
+            condiciones.push("eliminado = ?");
+            parametros.push(Number(estado));
+        }
+
+        const where = `WHERE ${condiciones.join(" AND ")}`;
+
+        // Consultar cantidad de usuarios filtrados
+        const sqlCantidad = `
+            SELECT COUNT(*) AS total
+            FROM usuarios
+            ${where}
+        `;
+
+        const [consultaCantidad] = await db.query(
+            sqlCantidad,
+            parametros
+        );
+
+        const cantidadRegistros = Number(consultaCantidad[0].total);
+        const totalPaginas = Math.ceil(cantidadRegistros / limit);
+
+        // Consultar usuarios paginados y ordenados
+        const sql = `
+            SELECT
+                id,
+                nombre,
+                apellido,
+                email,
+                dni,
+                rol_id,
+                imagen_url,
+                eliminado,
+                created_at
+            FROM usuarios
+            ${where}
+            ORDER BY ${ordenarPor} ${orden}, id ASC
+            LIMIT ? OFFSET ?
+        `;
+
+        const [usuarios] = await db.query(sql, [
+            ...parametros,
+            limit,
+            offset
+        ]);
+
+        return res.status(200).json({
+            pagina,
+            limit,
+            cantidadRegistros,
+            totalPaginas,
+            offset,
+            busqueda,
+            fechaDesde,
+            fechaHasta,
+            estado,
+            rol_id,
+            ordenarPor,
+            orden,
+            data: usuarios
+        });
+
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        return res.status(500).json({
+            error: error.message
+        });
     }
 });
 
@@ -270,6 +433,56 @@ router.put("/", validarUsuario([2, 3, 4]), async (req, res) => {
 
     } catch (error) {
         return res.status(500).json({ error: error.message });
+    }
+});
+
+router.put("/estado/:id", validarUsuario([1]), async (req, res) => {
+    try {
+        const idAdmin = req.user.id;
+        const idUsuario = Number(req.params.id);
+        const { eliminado } = req.body;
+
+        // Validar ID
+        if (!Number.isInteger(idUsuario) || idUsuario <= 0) {
+            return res.status(400).json({
+                error: "ID de usuario inválido"
+            });
+        }
+
+        // Evitar que el administrador se elimine a sí mismo
+        if (idAdmin === idUsuario && eliminado === true) {
+            return res.status(403).json({
+                error: "No puedes desactivar tu propia cuenta"
+            });
+        }
+
+        // Validar estado
+        if (typeof eliminado !== "boolean") {
+            return res.status(400).json({
+                error: "El estado debe ser un valor booleano"
+            });
+        }
+
+        const [resultado] = await db.query(
+            "UPDATE usuarios SET eliminado = ? WHERE id = ?",
+            [eliminado, idUsuario]
+        );
+
+        if (resultado.affectedRows === 0) {
+            return res.status(404).json({
+                error: "Usuario no encontrado"
+            });
+        }
+
+        return res.status(200).json({
+            message: "Estado del usuario actualizado con éxito",
+            eliminado
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            error: error.message
+        });
     }
 });
 
