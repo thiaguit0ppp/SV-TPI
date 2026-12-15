@@ -13,11 +13,76 @@ router.use(fileUpload({
 
 router.get("/", async (req, res) => {
     try {
-        const sql = "SELECT * FROM resenas WHERE eliminado = 0";
+        const pagina = Number(req.query.pagina) || 1;
+        const limit = Number(req.query.limit) || 10;
+        const productoId = req.query.producto_id;
 
-        const [rows] = await db.query(sql);
+        if (pagina <= 0 || limit <= 0) {
+            return res.status(400).json({
+                error: "Los parámetros pagina y limit deben ser mayores a cero"
+            });
+        }
 
-        return res.status(200).json(rows);
+        const params = [];
+        let filtroProducto = "";
+
+        if (productoId !== undefined && productoId !== "") {
+            const productoIdNum = Number(productoId);
+            if (!Number.isInteger(productoIdNum) || productoIdNum <= 0) {
+                return res.status(400).json({
+                    error: "El producto_id debe ser un número entero mayor a 0"
+                });
+            }
+            filtroProducto = "AND r.producto_id = ?";
+            params.push(productoIdNum);
+        }
+
+        const offset = (pagina - 1) * limit;
+
+        const sqlCantidad = `
+            SELECT COUNT(*) AS total
+            FROM resenas r
+            LEFT JOIN productos p ON r.producto_id = p.id
+            LEFT JOIN negocios n ON p.negocio_id = n.id
+            WHERE r.eliminado = 0
+                AND (p.eliminado IS NULL OR p.eliminado = 0)
+                AND (n.eliminado IS NULL OR n.eliminado = 0)
+                ${filtroProducto}
+        `;
+
+        const [consultaCantidad] = await db.query(sqlCantidad, params);
+        const total = Number(consultaCantidad[0].total);
+        const totalPaginas = Math.ceil(total / limit);
+
+        const sql = `
+            SELECT
+                r.*,
+                TRIM(CONCAT(COALESCE(u.nombre, ''), ' ', COALESCE(u.apellido, ''))) AS nombre_cliente,
+                u.imagen_url AS img_perfil,
+                r.imagen_url AS img_comentario,
+                p.nombre AS nombre_producto,
+                n.nombre AS nombre_negocio
+            FROM resenas r
+            LEFT JOIN usuarios u ON r.cliente_id = u.id
+            LEFT JOIN productos p ON r.producto_id = p.id
+            LEFT JOIN negocios n ON p.negocio_id = n.id
+            WHERE r.eliminado = 0
+                AND (p.eliminado IS NULL OR p.eliminado = 0)
+                AND (n.eliminado IS NULL OR n.eliminado = 0)
+                ${filtroProducto}
+            ORDER BY r.id DESC
+            LIMIT ? OFFSET ?
+        `;
+
+        const [rows] = await db.query(sql, [...params, limit, offset]);
+
+        return res.status(200).json({
+            data: rows,
+            total,
+            pagina,
+            limit,
+            totalPaginas
+        });
 
     } catch (error) {
         return res.status(500).json({ error: error.message });
@@ -38,11 +103,19 @@ router.post("/", validarUsuario([4]), async (req, res) => {
             });
         }
 
-        // Validar texto
-        if (!texto || typeof texto !== "string" ||
-            texto.trim().length === 0 || texto.length > 200) {
+        const textoLimpio = typeof texto === "string" ? texto.trim() : "";
+
+        // Validar que haya al menos texto o imagen
+        if (!textoLimpio && !img) {
             return res.status(400).json({
-                error: "El texto es obligatorio y debe tener como máximo 200 caracteres"
+                error: "Debes escribir una reseña o adjuntar una imagen"
+            });
+        }
+
+        // Validar longitud máxima del texto
+        if (textoLimpio.length > 200) {
+            return res.status(400).json({
+                error: "El texto debe tener como máximo 200 caracteres"
             });
         }
 
@@ -61,7 +134,7 @@ router.post("/", validarUsuario([4]), async (req, res) => {
         
         const [rows] = await db.query(sql, [
             puntuacion,
-            texto.trim(),
+            textoLimpio,
             producto_id,
             cliente_id
         ]);
@@ -109,11 +182,19 @@ router.put("/:id", validarUsuario([4]), async (req, res) => {
             });
         }
 
-        // Validar texto
-        if (!texto || typeof texto !== "string" ||
-            texto.trim().length === 0 || texto.length > 200) {
+        const textoLimpio = typeof texto === "string" ? texto.trim() : "";
+
+        // Validar que haya al menos texto o imagen
+        if (!textoLimpio && !img) {
             return res.status(400).json({
-                error: "El texto es obligatorio y debe tener como máximo 200 caracteres"
+                error: "Debes escribir una reseña o adjuntar una imagen"
+            });
+        }
+
+        // Validar longitud máxima del texto
+        if (textoLimpio.length > 200) {
+            return res.status(400).json({
+                error: "El texto debe tener como máximo 200 caracteres"
             });
         }
 
