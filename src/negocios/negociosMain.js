@@ -14,8 +14,14 @@ router.use(fileUpload({
 router.get("/", async (req, res) => {
     try {
         const limite = Number(req.query.limit);
+        const userVendedor = Number(req.query.user_vendedor);
         let sqlNegocios = "SELECT * FROM negocios WHERE eliminado = 0";
         const params = [];
+
+        if (Number.isInteger(userVendedor) && userVendedor > 0) {
+            sqlNegocios += " AND user_vendedor = ?";
+            params.push(userVendedor);
+        }
 
         // Si llega un limite valido en la URL, restringe la cantidad de negocios
         if (Number.isInteger(limite) && limite > 0) {
