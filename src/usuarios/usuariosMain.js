@@ -236,6 +236,48 @@ router.get("/empleados/solicitudes", validarUsuario([3]), async (req, res) => {
     }
 });
 
+router.get("/empleados/:id_negocio", validarUsuario([2]), async (req, res) => {
+    try {
+        const id_negocio = Number(req.params.id_negocio);
+
+        if (!Number.isInteger(id_negocio) || id_negocio <= 0) {
+            return res.status(400).json({
+                error: "El id del negocio debe ser un entero positivo"
+            });
+        }
+
+        const negocioCheck = await verificarNegocioDeVendedor(id_negocio, req.user.id);
+        if (!negocioCheck.ok) {
+            return res.status(negocioCheck.status).json({ error: negocioCheck.error });
+        }
+
+        const sql = `
+            SELECT
+                u.id,
+                u.nombre,
+                u.apellido,
+                u.email,
+                u.imagen_url,
+                en.estado,
+                en.created_at
+            FROM empleados_negocios en
+            INNER JOIN usuarios u ON en.usuario_id = u.id
+            WHERE en.negocio_id = ?
+              AND en.estado = 'aceptada'
+              AND u.eliminado = 0
+              AND u.rol_id = 3
+            ORDER BY u.nombre ASC, u.apellido ASC
+        `;
+
+        const [empleados] = await db.query(sql, [id_negocio]);
+        return res.status(200).json(empleados);
+    } catch (error) {
+        return res.status(500).json({
+            error: error.message
+        });
+    }
+});
+
 //Crear usuario
 router.post("/", async (req, res) => {
     try {
