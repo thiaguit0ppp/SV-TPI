@@ -208,7 +208,7 @@ router.get("/empleados/solicitudes", validarUsuario([3]), async (req, res) => {
     try {
         const id = req.user.id;
 
-        // Obtener solicitudes pendientes del empleado
+        // Obtener solicitudes (pendientes, aceptadas y rechazadas) del empleado
         const sql = `
             SELECT
                 en.id AS id_solicitud,
@@ -218,17 +218,64 @@ router.get("/empleados/solicitudes", validarUsuario([3]), async (req, res) => {
                 n.nombre AS nombre_negocio,
                 n.imagen_url,
                 n.numero_contacto,
-                n.biografia
+                n.biografia,
+                u.nombre AS nombre_vendedor,
+                u.apellido AS apellido_vendedor
             FROM empleados_negocios en
             INNER JOIN negocios n ON en.negocio_id = n.id
+            LEFT JOIN usuarios u ON n.user_vendedor = u.id
             WHERE en.usuario_id = ?
-              AND en.estado = 'pendiente'
+              AND en.estado IN ('pendiente', 'aceptada', 'rechazada', 'expulsada')
               AND n.eliminado = 0
             ORDER BY en.created_at DESC
         `;
 
         const [rows] = await db.query(sql, [id]);
         return res.status(200).json(rows);
+    } catch (error) {
+        return res.status(500).json({
+            error: error.message
+        });
+    }
+});
+
+router.get("/empleados/solicitudes/:id_negocio", validarUsuario([2]), async (req, res) => {
+    try {
+        const id_negocio = Number(req.params.id_negocio);
+
+        if (!Number.isInteger(id_negocio) || id_negocio <= 0) {
+            return res.status(400).json({
+                error: "El id del negocio debe ser un entero positivo"
+            });
+        }
+
+        const negocioCheck = await verificarNegocioDeVendedor(id_negocio, req.user.id);
+        if (!negocioCheck.ok) {
+            return res.status(negocioCheck.status).json({ error: negocioCheck.error });
+        }
+
+        // Obtener todas las solicitudes enviadas por el vendedor para este negocio
+        const sql = `
+            SELECT
+                en.id AS id_solicitud,
+                en.estado,
+                en.created_at,
+                u.id AS id_empleado,
+                u.nombre,
+                u.apellido,
+                u.email,
+                u.imagen_url
+            FROM empleados_negocios en
+            INNER JOIN usuarios u ON en.usuario_id = u.id
+            WHERE en.negocio_id = ?
+              AND en.estado IN ('pendiente', 'aceptada', 'rechazada', 'expulsada')
+              AND u.eliminado = 0
+              AND u.rol_id = 3
+            ORDER BY en.created_at DESC
+        `;
+
+        const [solicitudes] = await db.query(sql, [id_negocio]);
+        return res.status(200).json(solicitudes);
     } catch (error) {
         return res.status(500).json({
             error: error.message
@@ -251,6 +298,21 @@ router.get("/empleados/:id_negocio", validarUsuario([2]), async (req, res) => {
             return res.status(negocioCheck.status).json({ error: negocioCheck.error });
         }
 
+        const pagina = Math.max(1, Number(req.query.pagina) || 1);
+        const limit = Math.max(1, Number(req.query.limit) || 6);
+        const offset = (pagina - 1) * limit;
+
+        const sqlCount = `
+            SELECT COUNT(*) AS total
+            FROM empleados_negocios en
+            INNER JOIN usuarios u ON en.usuario_id = u.id
+            WHERE en.negocio_id = ?
+              AND en.estado = 'aceptada'
+              AND u.eliminado = 0
+              AND u.rol_id = 3
+        `;
+        const [[{ total }]] = await db.query(sqlCount, [id_negocio]);
+
         const sql = `
             SELECT
                 u.id,
@@ -267,10 +329,16 @@ router.get("/empleados/:id_negocio", validarUsuario([2]), async (req, res) => {
               AND u.eliminado = 0
               AND u.rol_id = 3
             ORDER BY u.nombre ASC, u.apellido ASC
+            LIMIT ? OFFSET ?
         `;
 
-        const [empleados] = await db.query(sql, [id_negocio]);
-        return res.status(200).json(empleados);
+        const [empleados] = await db.query(sql, [id_negocio, limit, offset]);
+        return res.status(200).json({
+            empleados,
+            total,
+            pagina,
+            totalPaginas: Math.max(1, Math.ceil(total / limit))
+        });
     } catch (error) {
         return res.status(500).json({
             error: error.message
