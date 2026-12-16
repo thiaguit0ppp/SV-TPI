@@ -239,69 +239,141 @@ router.get("/empleados/solicitudes", validarUsuario([3]), async (req, res) => {
 //Crear usuario
 router.post("/", async (req, res) => {
     try {
-        const { nombre, apellido, dni, email, fecha_nacimiento, password, rol_id } = req.body;
+        const {
+            nombre, apellido, dni, email,
+            fecha_nacimiento, password, rol_id
+        } = req.body;
+
         const img = req.files?.imagen;
 
-        if (!nombre || !apellido || !dni || !email || !fecha_nacimiento || !password || !rol_id) {
-            return res.status(400).json({ error: "Todos los campos son obligatorios." });
+        if (!nombre || !apellido || !dni || !email ||
+            !fecha_nacimiento || !password || !rol_id) {
+            return res.status(400).json({
+                error: "Todos los campos son obligatorios."
+            });
         }
 
-        if (String(nombre).trim() === "" || String(apellido).trim() === "") {
-            return res.status(400).json({ error: "El nombre y el apellido no pueden estar vacíos." });
+        if (String(nombre).trim() === "" ||
+            String(apellido).trim() === "") {
+            return res.status(400).json({
+                error: "El nombre y el apellido no pueden estar vacíos."
+            });
         }
 
         const dniLimpio = String(dni).trim();
         if (!/^\d+$/.test(dniLimpio) || dniLimpio.length < 8) {
-            return res.status(400).json({ error: "El DNI debe ser numérico y tener al menos 8 caracteres." });
+            return res.status(400).json({
+                error: "El DNI debe ser numérico y tener al menos 8 caracteres."
+            });
         }
 
         if (String(password).length < 5) {
-            return res.status(400).json({ error: "La contraseña debe tener al menos 5 caracteres." });
+            return res.status(400).json({
+                error: "La contraseña debe tener al menos 5 caracteres."
+            });
         }
 
         const fecha = new Date(fecha_nacimiento);
         if (Number.isNaN(fecha.getTime()) || fecha > new Date()) {
-            return res.status(400).json({ error: "La fecha de nacimiento no es válida." });
+            return res.status(400).json({
+                error: "La fecha de nacimiento no es válida."
+            });
         }
 
+        // Validar roles permitidos
         const rolIdNum = Number(rol_id);
-        if (!Number.isInteger(rolIdNum) || rolIdNum <= 0) {
-            return res.status(400).json({ error: "El rol_id debe ser un número entero positivo." });
+
+        if (![2, 3, 4].includes(rolIdNum)) {
+            return res.status(400).json({
+                error: "El rol_id debe ser 2, 3 o 4."
+            });
         }
 
         const hashedPassword = await hashPassword(password);
-        const sql = "INSERT INTO usuarios (nombre, apellido, dni, email, fecha_nacimiento, password_hash, rol_id) VALUES (?, ?, ?, ?, ?, ?, ?)";
 
-        const [rows] = await db.query(sql, [
-            String(nombre).trim(),
-            String(apellido).trim(),
-            dniLimpio,
-            String(email).trim().toLowerCase(),
-            fecha_nacimiento,
-            hashedPassword,
-            rolIdNum
-        ]);
+        let sql;
+        let parametros;
+
+        // Los roles 2 y 3 se crean desactivados
+        if ([2, 3].includes(rolIdNum)) {
+            sql = `
+                INSERT INTO usuarios (
+                    nombre, apellido, dni, email,
+                    fecha_nacimiento, password_hash,
+                    rol_id, eliminado
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `;
+
+            parametros = [
+                String(nombre).trim(),
+                String(apellido).trim(),
+                dniLimpio,
+                String(email).trim().toLowerCase(),
+                fecha_nacimiento,
+                hashedPassword,
+                rolIdNum,
+                1
+            ];
+
+        } else {
+            // El rol 4 utiliza el valor predeterminado de eliminado
+            sql = `
+                INSERT INTO usuarios (
+                    nombre, apellido, dni, email,
+                    fecha_nacimiento, password_hash, rol_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            `;
+
+            parametros = [
+                String(nombre).trim(),
+                String(apellido).trim(),
+                dniLimpio,
+                String(email).trim().toLowerCase(),
+                fecha_nacimiento,
+                hashedPassword,
+                rolIdNum
+            ];
+        }
+
+        const [rows] = await db.query(sql, parametros);
 
         if (img) {
             try {
-                const nombreArchivo = await guardarArchivo(img, rows.insertId, 'usuarios');
+                const nombreArchivo = await guardarArchivo(
+                    img, rows.insertId, 'usuarios'
+                );
+
                 const urlImagen = `/uploads/usuarios/${nombreArchivo}`;
 
-                const actualizarImagenSql = "UPDATE usuarios SET imagen_url = ? WHERE id = ?";
-                console.log(urlImagen, rows.insertId);
-                await db.query(actualizarImagenSql, [urlImagen, rows.insertId]);
+                await db.query(
+                    "UPDATE usuarios SET imagen_url = ? WHERE id = ?",
+                    [urlImagen, rows.insertId]
+                );
+
             } catch (error) {
-                return res.status(500).json({ error: error.message });
+                return res.status(500).json({
+                    error: error.message
+                });
             }
         }
 
-        return res.status(201).json({ message: "Usuario creado con éxito", id: rows.insertId });
+        return res.status(201).json({
+            message: "Usuario creado con éxito",
+            id: rows.insertId
+        });
+
     } catch (error) {
         if (error.code === "ER_DUP_ENTRY") {
-            return res.status(409).json({ error: "Ya existe un usuario con ese email o DNI." });
+            return res.status(409).json({
+                error: "Ya existe un usuario con ese email o DNI."
+            });
         }
 
-        return res.status(500).json({ error: error.message });
+        return res.status(500).json({
+            error: error.message
+        });
     }
 });
 
