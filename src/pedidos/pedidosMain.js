@@ -4,11 +4,13 @@ const db = require("../config/db");
 const { validarUsuario } = require("../middlewares/auth");
 const { crearDetalles, obtenerDetalles } = require("./detalles_pedidos");
 const { negocioEstaAbierto } = require("./negocioAbierto");
-const { verificarProducto } = require("../validaciones/validaciones");
+const { verificarProducto, verificarProductoDisponible } = require("../validaciones/validaciones");
 
+
+// Obtener todos los pedidos activos de un negocio (roles 1, 2 y 3)
 router.get("/", validarUsuario([1, 2, 3]), async (req, res) => {
     try {
-        const { negocio_id } = req.body;
+        const negocio_id = req.query.negocio_id || req.body?.negocio_id;
 
         if (!negocio_id || Number(negocio_id) <= 0) {
             return res.status(400).json({
@@ -16,7 +18,12 @@ router.get("/", validarUsuario([1, 2, 3]), async (req, res) => {
             });
         }
 
-        const sql = "SELECT * FROM pedidos WHERE eliminado = 0 AND negocio_id = ?";
+        const sql = `
+            SELECT p.*, u.nombre AS cliente_nombre, u.apellido AS cliente_apellido
+            FROM pedidos p
+            LEFT JOIN usuarios u ON p.cliente_id = u.id
+            WHERE p.eliminado = 0 AND p.negocio_id = ?
+        `;
         const [rows] = await db.query(sql, [negocio_id]);
 
         return res.status(200).json(rows);
@@ -25,9 +32,10 @@ router.get("/", validarUsuario([1, 2, 3]), async (req, res) => {
     }
 });
 
+// Obtener pedidos paginados de un negocio con sus detalles (roles 1, 2 y 3)
 router.get("/paginar", validarUsuario([1, 2, 3]), async (req, res) => {
     try {
-        const { negocio_id } = req.body;
+        const negocio_id = req.query.negocio_id || req.body?.negocio_id;
 
         if (!negocio_id || Number(negocio_id) <= 0) {
             return res.status(400).json({
@@ -51,7 +59,13 @@ router.get("/paginar", validarUsuario([1, 2, 3]), async (req, res) => {
         const cantidadRegistros = Number(consultaCantidad[0].total);
         const totalPaginas = Math.ceil(cantidadRegistros / limit);
 
-        const sql = "SELECT * FROM pedidos WHERE eliminado = 0 AND negocio_id = ? ORDER BY id ASC LIMIT ? OFFSET ?";
+        const sql = `
+            SELECT p.*, u.nombre AS cliente_nombre, u.apellido AS cliente_apellido
+            FROM pedidos p
+            LEFT JOIN usuarios u ON p.cliente_id = u.id
+            WHERE p.eliminado = 0 AND p.negocio_id = ?
+            ORDER BY p.id ASC LIMIT ? OFFSET ?
+        `;
         const [pedidos] = await db.query(sql, [negocio_id, limit, offset]);
 
         const pedidosDetallados = await Promise.all(
@@ -74,6 +88,63 @@ router.get("/paginar", validarUsuario([1, 2, 3]), async (req, res) => {
     }
 });
 
+// Obtener los pedidos del cliente autenticado (solo sus propios pedidos, rol 4)
+router.get("/mis-pedidos", validarUsuario([4]), async (req, res) => {
+    try {
+        const clienteId = req.user.id;
+        const sql = `
+            SELECT p.*, n.nombre AS negocio_nombre, n.imagen_url AS negocio_imagen
+            FROM pedidos p
+            LEFT JOIN negocios n ON p.negocio_id = n.id
+            WHERE p.eliminado = 0 AND p.cliente_id = ?
+            ORDER BY p.id DESC
+        `;
+        const [pedidos] = await db.query(sql, [clienteId]);
+
+        const pedidosDetallados = await Promise.all(
+            pedidos.map(async (p) => {
+                p.detalles = await obtenerDetalles(p.id);
+                return p;
+            })
+        );
+
+        return res.status(200).json(pedidosDetallados);
+    } catch (error) {
+        return res.status(500).json({ error: error.message });
+    }
+});
+
+// Obtener un pedido específico por ID junto con sus detalles y estado de envío simulado
+router.get("/:id", validarUsuario([1, 2, 3, 4]), async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!id || Number(id) <= 0) {
+            return res.status(400).json({
+                error: "El ID del pedido es obligatorio y debe ser mayor a cero"
+            });
+        }
+
+        const sql = "SELECT * FROM pedidos WHERE id = ?";
+        const [rows] = await db.query(sql, [id]);
+
+        if (rows.length === 0) {
+            return res.status(404).json({ error: "Pedido no encontrado" });
+        }
+
+        const pedido = rows[0];
+        if (req.user.rol === 4 && Number(pedido.cliente_id) !== Number(req.user.id)) {
+            return res.status(403).json({ error: "No tienes permiso para ver este pedido" });
+        }
+
+        pedido.detalles = await obtenerDetalles(pedido.id);
+        return res.status(200).json(pedido);
+    } catch (error) {
+        return res.status(500).json({ error: error.message });
+    }
+});
+
+// Crear un nuevo pedido para un negocio abierto (solo clientes, rol 4)
 router.post("/", validarUsuario([4]), async (req, res) => {
     try {
         const cliente_id = req.user.id;
@@ -117,6 +188,7 @@ router.post("/", validarUsuario([4]), async (req, res) => {
         const productosDB = await Promise.all(
             productos.map((item) => verificarProducto(item.producto_id))
         );
+        
 
         //Comprobar que todos existan
         const productosNoExisten = productosDB.filter((producto) => !producto);
@@ -124,6 +196,18 @@ router.post("/", validarUsuario([4]), async (req, res) => {
         if (productosNoExisten.length > 0) {
             return res.status(404).json({
                 error: "Uno o más productos no existen"
+            });
+        }
+
+        //Comprobar que todos estén disponibles
+        const disponibilidadDB = await Promise.all(
+            productos.map((item) => verificarProductoDisponible(item.producto_id))
+        );
+        const productosNoDisponibles = disponibilidadDB.filter((disponible) => !disponible);
+
+        if (productosNoDisponibles.length > 0) {
+            return res.status(400).json({
+                error: "Uno o más productos no están disponibles"
             });
         }
 
@@ -155,6 +239,7 @@ router.post("/", validarUsuario([4]), async (req, res) => {
     }
 });
 
+// Actualizar el estado de un pedido e iniciar la simulación de envío si se marca como completado (roles 2 y 3)
 router.put("/:id", validarUsuario([2, 3]), async (req, res) => {
     try {
         const { id } = req.params;
@@ -187,6 +272,7 @@ router.put("/:id", validarUsuario([2, 3]), async (req, res) => {
     }
 });
 
+// Eliminar (baja lógica) o rechazar un pedido (roles 1, 2 y 3)
 router.delete("/:id", validarUsuario([1, 2, 3]), async (req, res) => {
     try {
         const { id } = req.params;

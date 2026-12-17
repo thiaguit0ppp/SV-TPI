@@ -26,6 +26,19 @@ const verificarProducto = async (producto_id) => {
     return productos.length > 0 ? productos[0] : null;
 };
 
+const verificarProductoDisponible = async (producto_id) => {
+
+    const sql = `
+        SELECT id, negocio_id, imagen_url
+        FROM productos
+        WHERE id = ? AND esta_disponible = 1
+    `;
+
+    const [productos] = await db.query(sql, [producto_id]);
+
+    return productos.length > 0 ? productos[0] : null;
+};
+
 const verificarPermisoNegocio = async (usuario, negocio_id) => {
 
     const { id: usuario_id, rol_id } = usuario;
@@ -203,6 +216,7 @@ async function verificarVinculacionAceptada(usuarioId, negocioId) {
 module.exports = {
     verificarCategoria,
     verificarProducto,
+    verificarProductoDisponible,
     verificarPermisoNegocio,
     verificarNegocioDeVendedor,
     verificarUsuarioActivoPorEmail,

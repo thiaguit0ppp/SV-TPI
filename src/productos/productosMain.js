@@ -249,7 +249,7 @@ router.put("/:id", validarUsuario([1, 2, 3]), async (req, res) => {
         if (
             esta_disponible !== undefined &&
             esta_disponible !== null &&
-            ![0, 1, true, false].includes(esta_disponible)
+            ![0, 1, true, false, "0", "1", "true", "false"].includes(esta_disponible)
         ) {
             return res.status(400).json({
                 error: "El campo esta_disponible debe ser booleano"
