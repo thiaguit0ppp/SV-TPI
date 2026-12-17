@@ -114,6 +114,132 @@ router.get("/mis-pedidos", validarUsuario([4]), async (req, res) => {
     }
 });
 
+// Obtener historial de pedidos paginado y filtrado de un negocio (roles 1, 2 y 3)
+router.get("/historial", validarUsuario([1, 2, 3]), async (req, res) => {
+    try {
+        const negocio_id = req.query.negocio_id || req.body?.negocio_id;
+
+        if (!negocio_id || Number(negocio_id) <= 0) {
+            return res.status(400).json({
+                error: "El campo negocio_id es obligatorio y debe ser mayor a cero"
+            });
+        }
+
+        const pagina = Number(req.query.pagina) || 1;
+        const limit = Number(req.query.limit) || 10;
+
+        if (pagina <= 0 || limit <= 0) {
+            return res.status(400).json({
+                error: "Los parámetros pagina y limit deben ser mayores a cero"
+            });
+        }
+
+        const offset = (pagina - 1) * limit;
+        const busqueda = (req.query.busqueda || "").trim();
+        const estado = (req.query.estado || "todos").trim();
+        const totalMin = req.query.totalMin !== undefined && req.query.totalMin !== "" ? Number(req.query.totalMin) : null;
+        const totalMax = req.query.totalMax !== undefined && req.query.totalMax !== "" ? Number(req.query.totalMax) : null;
+        const horaDesde = (req.query.horaDesde || "").trim();
+        const horaHasta = (req.query.horaHasta || "").trim();
+        const ordenarPor = req.query.ordenarPor || "id";
+        const orden = req.query.orden === "ASC" ? "ASC" : "DESC";
+
+        const columnasOrden = {
+            id: "p.id",
+            cliente: "u.nombre",
+            total: "total_calculado",
+            estado: "p.estado",
+        };
+        const columnaOrdenSQL = columnasOrden[ordenarPor] || "p.id";
+
+        const condiciones = ["p.negocio_id = ?"];
+        const params = [negocio_id];
+
+        if (busqueda) {
+            const like = `%${busqueda}%`;
+            condiciones.push("(p.id LIKE ? OR u.nombre LIKE ? OR u.apellido LIKE ?)");
+            params.push(like, like, like);
+        }
+
+        if (estado && estado !== "todos") {
+            if (estado.toLowerCase() === "rechazado") {
+                condiciones.push("(p.eliminado = 1 OR p.estado = 'rechazado')");
+            } else {
+                condiciones.push("p.eliminado = 0 AND p.estado = ?");
+                params.push(estado);
+            }
+        }
+
+        if (horaDesde) {
+            condiciones.push("TIME(p.created_at) >= ?");
+            params.push(horaDesde);
+        }
+
+        if (horaHasta) {
+            condiciones.push("TIME(p.created_at) <= ?");
+            params.push(horaHasta);
+        }
+
+        const havingCondiciones = [];
+        const havingParams = [];
+        if (totalMin !== null && !Number.isNaN(totalMin)) {
+            havingCondiciones.push("total_calculado >= ?");
+            havingParams.push(totalMin);
+        }
+        if (totalMax !== null && !Number.isNaN(totalMax)) {
+            havingCondiciones.push("total_calculado <= ?");
+            havingParams.push(totalMax);
+        }
+
+        const whereSQL = condiciones.join(" AND ");
+        const havingSQL = havingCondiciones.length > 0 ? `HAVING ${havingCondiciones.join(" AND ")}` : "";
+
+        const sqlBase = `
+            SELECT
+                p.*,
+                u.nombre AS cliente_nombre,
+                u.apellido AS cliente_apellido,
+                COALESCE(SUM(dp.cantidad * dp.precio_unitario), 0) AS total_calculado
+            FROM pedidos p
+            LEFT JOIN usuarios u ON p.cliente_id = u.id
+            LEFT JOIN detalle_pedidos dp ON dp.pedido_id = p.id
+            WHERE ${whereSQL}
+            GROUP BY p.id
+            ${havingSQL}
+        `;
+
+        const sqlCantidad = `SELECT COUNT(*) AS total FROM (${sqlBase}) AS sub`;
+        const [consultaCantidad] = await db.query(sqlCantidad, [...params, ...havingParams]);
+        const cantidadRegistros = Number(consultaCantidad[0]?.total || 0);
+        const totalPaginas = Math.max(1, Math.ceil(cantidadRegistros / limit));
+
+        const sqlPaginado = `
+            ${sqlBase}
+            ORDER BY ${columnaOrdenSQL} ${orden}
+            LIMIT ? OFFSET ?
+        `;
+        const [pedidos] = await db.query(sqlPaginado, [...params, ...havingParams, limit, offset]);
+
+        const pedidosDetallados = await Promise.all(
+            pedidos.map(async (p) => {
+                p.detalles = await obtenerDetalles(p.id);
+                return p;
+            })
+        );
+
+        return res.status(200).json({
+            pagina,
+            limit,
+            offset,
+            cantidadRegistros,
+            totalPaginas,
+            data: pedidosDetallados,
+        });
+    } catch (error) {
+        return res.status(500).json({ error: error.message });
+    }
+});
+
 // Obtener un pedido específico por ID junto con sus detalles y estado de envío simulado
 router.get("/:id", validarUsuario([1, 2, 3, 4]), async (req, res) => {
     try {
