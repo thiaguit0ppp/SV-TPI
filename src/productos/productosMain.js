@@ -9,12 +9,6 @@ const { verificarCategoria, verificarProducto, verificarPermisoNegocio } = requi
 const { guardarArchivo, reemplazarArchivo } = require("../gestionarImagenes/gestion");
 
 // Configuración de subida de imágenes
-router.use(fileUpload({
-    limits: { fileSize: 5 * 1024 * 1024 },
-    abortOnLimit: true,
-    responseOnLimit: "El archivo es demasiado grande. El tamaño máximo permitido es de 5MB."
-}));
-
 router.get("/", async (req, res) => {
     try {
 
