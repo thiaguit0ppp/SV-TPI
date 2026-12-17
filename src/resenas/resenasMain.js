@@ -5,11 +5,6 @@ const fileUpload = require('express-fileupload');
 const { validarUsuario } = require("../middlewares/auth");
 const { guardarArchivo, reemplazarArchivo} = require("../gestionarImagenes/gestion");
 
-router.use(fileUpload({
-    limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
-    abortOnLimit: true,
-    responseOnLimit: 'El archivo es demasiado grande. El tamaño máximo permitido es de 5MB.'
-}));
 
 router.get("/", async (req, res) => {
     try {
