@@ -1,302 +1,553 @@
-# Plataforma de Delivery
+# API de KeKeYa — Plataforma de Delivery
 
-## Documentación de la API de KeKeYa
+Documentación técnica de la API REST de **KeKeYa**, backend para la gestión de comercios, catálogos de productos, pedidos, empleados, ubicaciones, tarjetas y reseñas.
 
-## Convenciones generales
+---
 
-La API sigue la estructura `url/entidad`. Todos los métodos HTTP de una entidad se envían a la misma ruta base. El identificador del registro se recibe por la URL (`url/entidad/:id`). Los datos para crear o modificar se envían en el cuerpo de la petición, normalmente en formato JSON.
+## Tabla de contenidos
 
-### Tabla 1. Convenciones de las rutas y los métodos HTTP
+- [Requisitos e inicio rápido](#requisitos-e-inicio-rápido)
+- [Configuración y convenciones generales](#configuración-y-convenciones-generales)
+- [Autenticación, JWT y roles](#autenticación-jwt-y-roles)
+- [Gestión de imágenes](#gestión-de-imágenes)
+- [Códigos de respuesta HTTP](#códigos-de-respuesta-http)
+- [Endpoints de la API](#endpoints-de-la-api)
+  - [Estado del servidor](#0-estado-del-servidor)
+  - [1. Usuarios](#1-usuarios-apiusuarios)
+  - [2. Empleados](#2-empleados-apiusuariosempleados)
+  - [3. Categorías](#3-categorías-apicategorias)
+  - [4. Negocios](#4-negocios-apinegocios)
+  - [5. Productos](#5-productos-apiproductos)
+  - [6. Pedidos](#6-pedidos-apipedidos)
+  - [7. Reseñas](#7-reseñas-apiresenas)
+  - [8. Tarjetas](#8-tarjetas-apitarjetas)
+  - [9. Horarios](#9-horarios-apihorarios)
+  - [10. Ubicaciones de negocios](#10-ubicaciones-de-negocios-apiubicacionesnegocios)
+  - [11. Ubicaciones de usuarios](#11-ubicaciones-de-usuarios-apiubicacionesusuarios)
 
-| Método | Ruta | Acción |
+---
+
+## Requisitos e inicio rápido
+
+### Stack tecnológico
+- **Runtime:** Node.js
+- **Framework:** Express 5
+- **Base de datos:** MySQL (`mysql2/promise`)
+- **Autenticación:** JWT (`jsonwebtoken`) + `bcrypt`
+- **Carga de archivos:** `express-fileupload`
+
+### Variables de entorno (`.env`) necesarias.
+
+### Scripts disponibles
+
+```bash
+# Instalar dependencias
+npm install
+
+# Desarrollo (con nodemon)
+npm run dev
+
+# Producción
+npm start
+```
+
+Por defecto, el servidor escucha en `http://localhost:3000` (o el valor definido en `PORT`).
+
+---
+
+## Configuración y convenciones generales
+
+- **URL base de la API:** `http://localhost:3000/api`
+- **Archivos estáticos:** las imágenes subidas se sirven públicamente desde `/uploads/<entidad>/<archivo>`.
+- **Formatos de petición:** `application/json`, `application/x-www-form-urlencoded` y `multipart/form-data` (en endpoints que admiten imágenes).
+- **CORS:** habilitado globalmente.
+- **Bloqueo de emojis:** existe un middleware global (`bloquearEmojisEnBody`) que rechaza con `400` cualquier petición cuyo `body` contenga emojis en strings, objetos o arreglos.
+- **Eliminación lógica (Soft Delete):** las tablas `usuarios`, `categorias`, `negocios`, `productos`, `pedidos` y `resenas` utilizan el campo `eliminado` (`0` activo, `1` eliminado). Los `DELETE` sobre estas entidades actualizan `eliminado = 1` (en lugar de borrar filas), excepto `tarjetas` y `ubicaciones_usuarios` que realizan borrado físico.
+
+---
+
+## Autenticación, JWT y roles
+
+Las rutas protegidas utilizan el middleware `validarUsuario(rolesPermitidos)` y requieren enviar el token JWT en el header `Authorization`:
+
+```http
+Authorization: Bearer <token>
+```
+
+El token se obtiene mediante `POST /api/usuarios/login`, tiene una vigencia de **24 horas** e incluye el siguiente payload:
+
+| Campo | Descripción |
+|---|---|
+| `id` | ID del usuario autenticado |
+| `email` | Correo electrónico del usuario |
+| `rol_id` | ID del rol asignado |
+
+### Roles del sistema (`rol_id`)
+
+| `rol_id` | Rol | Responsabilidad principal |
 |---|---|---|
-| POST | `url/entidad` | Crea un registro |
-| GET | `url/entidad` | Lista los registros |
-| PUT | `url/entidad/:id` | Actualiza un registro por su ID |
-| DELETE | `url/entidad/:id` | Elimina un registro por su ID (soft delete) |
-
-### Tabla 2. Códigos de respuesta utilizados
-
-| Código | Significado |
-|---|---|
-| 200 | Operación exitosa |
-| 201 | Registro creado correctamente |
-| 400 | Datos inválidos o faltantes |
-| 404 | Registro no encontrado |
-| 409 | Conflicto, por ejemplo correo ya registrado |
-| 500 | Error interno del servidor |
-
-Las tablas que poseen el campo `eliminado` (`usuarios`, `negocios`, `productos`, `resenas`) usan eliminación lógica. El método DELETE cambia `eliminado` a `true` y los registros eliminados no se devuelven en las consultas GET. Los campos `id` y `created_at` los genera el servidor y nunca se reciben desde el front.
-
-## Token
-
-El token es una credencial digital que el servidor entrega al usuario cuando inicia sesión. Su contenido incluye:
-
-| Campo | Qué guarda |
-|---|---|
-| `id` | ID del usuario que inició sesión |
-| `email` | Correo del usuario |
-| `rol` | Rol del usuario |
-
-## Middlewares
-
-- `autenticacionToken (Autenticación)`: verifica que el usuario tenga un token válido para acceder a las rutas protegidas de la API.
-- `autorizacionRol (Autorización)`: comprueba que el usuario tenga el rol y los permisos necesarios para realizar la operación.
-
-## 1. Usuarios
-
-Ruta base: `url/usuarios`
-
-### Tabla 3. Métodos CRUD de la entidad usuarios
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| POST | `url/usuarios` | Body: `nombre`, `apellido`, `email`, `fecha_nacimiento`, `password`, `rol_id`. Archivo: `img_perfil` | 201. Usuario creado con `id`, `nombre`, `apellido`, `email`, `fecha_nacimiento`, `rol_id`, `imagen_url`, `token` y `created_at`. Error 409 si el email ya existe | Crea un usuario |
-| GET | `url/usuarios` | Nada | 200. Lista de usuarios sin `password_hash` | Devuelve todos los usuarios |
-| GET | `url/usuarios/empleados` | Nada | 200. Lista los empleados de los negocios del vendedor | Permite al vendedor administrar a sus empleados |
-| GET | `url/usuarios/empleados/solicitudes` | Nada | Lista todas las solicitudes pendientes del empleado | Permite al empleado gestionar sus solicitudes |
-| POST | `url/usuarios/login` | Body: `email`, `password` | Token y datos del usuario | Devuelve los datos del usuario si las credenciales son válidas |
-| POST | `url/usuarios/empleados/solicitud` | Body: `email` del empleado e `id_negocio` | 200. Mensaje de confirmación | Permite al vendedor enviar una solicitud a un empleado |
-| PUT | `url/usuarios/empleados/respuesta` | Body: `id_negocio`, `respuesta` | 200. Mensaje de confirmación | Permite al empleado aceptar o rechazar una solicitud |
-| PUT | `url/usuarios/empleados/desvincular` | Body: `email` del empleado e `id_negocio` | 200. Mensaje de confirmación | Desvincula al empleado de un negocio |
-| PUT | `url/usuarios/:id` | URL: `id`. Archivo: `img_perfil`. Body: `nombre`, `apellido`, `email`, `fecha_nacimiento`, `password` | 200. Usuario actualizado. Error 404 si no existe | Actualiza un usuario |
-| DELETE | `url/usuarios/:id` | URL: `id` | 200. Mensaje de confirmación mediante eliminación lógica | Elimina un usuario |
-
-La contraseña se recibe como `password` y el servidor la guarda cifrada en `password_hash`. Nunca se devuelve al front. El `rol_id` se asigna al crear el usuario.
-
-## 2. Negocios
-
-Ruta base: `url/negocios`
-
-### Tabla 4. Métodos CRUD de la entidad negocios
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| POST | `url/negocios` | Body: `nombre`, `numero_contacto`, `biografia`, `user_vendedor`, `ubicacion` (`nombre_direccion`, `provincia`, `ciudad`, `numero`, `num_dpto`, `piso`, `referencia`) y `horarios` (arreglo de objetos con `dia`, `horario_apertura`, `horario_clausura`). Archivo: `img_negocio` | 201. Negocio creado con datos propios, ubicación y horarios generados | Crea un negocio |
-| GET | `url/negocios` | Nada | 200. Lista de negocios con su ubicación y horarios | Devuelve todos los negocios |
-| PUT | `url/negocios/:id` | URL: `id`. Body: `nombre`, `numero_contacto`, `biografia`, `ubicacion`, `horarios`. Archivo: `imagen_url` | 200. Negocio actualizado. Error 404 si no existe | Modifica un negocio |
-| DELETE | `url/negocios/:id` | URL: `id` | 200. Mensaje de confirmación mediante eliminación lógica | Elimina un negocio |
-
-Los horarios se envían como un arreglo porque un negocio tiene un horario por cada día de la semana. El campo `dia` es un entero de un dígito.
-
-## 3. Productos
-
-Ruta base: `url/productos`
-
-### Tabla 5. Métodos CRUD de la entidad productos
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| POST | `url/productos` | Body: `nombre`, `precio`, `descripcion`, `esta_disponible`, `categoria_id`, `negocio_id`. Archivo: `imagen_producto` | 201. Producto creado con `id`, `nombre`, `precio`, `puntuacion_media`, `esta_disponible`, `descripcion`, `categoria_id`, `negocio_id`, `imagen_url` y `created_at` | Crea un producto |
-| GET | `url/productos` | Nada | 200. Lista de productos | Devuelve todos los productos |
-| PUT | `url/productos/:id` | URL: `id`. Archivo: `imagen_producto`. Body: `nombre`, `precio`, `descripcion`, `esta_disponible`, `categoria_id` | 200. Producto actualizado. Error 404 si no existe | Modifica un producto |
-| DELETE | `url/productos/:id` | URL: `id` | 200. Mensaje de confirmación mediante eliminación lógica | Elimina un producto |
-
-El campo `puntuacion_media` lo calcula el servidor a partir de las reseñas, por lo que el front no lo envía.
-
-## 4. Pedidos
-
-Ruta base: `url/pedidos`
-
-### Tabla 6. Métodos CRUD de la entidad pedidos
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| POST | `url/pedidos` | Body: `cliente_id`, `negocio_id`, `detalles` (arreglo de objetos con `producto_id` y `cantidad`) | 201. Pedido creado con `id`, `estado`, `cliente_id`, `negocio_id`, `created_at` y detalles generados con `producto_id`, `cantidad` y `precio_unitario` | Crea un pedido |
-| GET | `url/pedidos` | Nada | 200. Lista de pedidos con sus detalles | Devuelve todos los pedidos |
-| PUT | `url/pedidos/:id` | URL: `id`. Body: `estado` | 200. Pedido con el estado actualizado. Error 400 si el estado no es válido | Modifica un pedido |
-| DELETE | `url/pedidos/:id` | URL: `id` | 200. Mensaje de confirmación. El pedido y sus detalles son eliminados | Borra un pedido |
-
-## 5. Reseñas
-
-Ruta base: `url/resenas`
-
-### Tabla 7. Métodos CRUD de la entidad reseñas
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| POST | `url/resenas` | Body: `puntuacion` (1 a 5), `texto` (máximo 200 caracteres), `producto_id`, `cliente_id`. Archivo opcional: `imagen_resena` | 201. Reseña creada con `id`, `puntuacion`, `texto`, `img`, `fecha_publicacion`, `producto_id`, `cliente_id` y `created_at` | Crea una reseña |
-| GET | `url/resenas` | Nada | 200. Lista de reseñas | Devuelve todas las reseñas |
-| PUT | `url/resenas/:id` | URL: `id`. Body: `puntuacion`, `texto`, `img` | 200. Reseña actualizada y puntuación media recalculada | Modifica una reseña |
-| DELETE | `url/resenas/:id` | URL: `id` | 200. Mensaje de confirmación mediante eliminación lógica y recálculo de la puntuación media | Borra una reseña |
-
-El campo `fecha_publicacion` lo genera el servidor.
-
-## 6. Comentarios
-
-Ruta base: `url/comentarios`
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| POST | `url/comentarios` | Body: `comentario` (máximo 200 caracteres), `usuario_id`, `es_negocio`, `resena_id` | 201. Comentario creado con `id`, `comentario`, `fecha_publicacion`, `usuario_id`, `resena_id` y `created_at` | Crea un comentario |
-| GET | `url/comentarios/:resena_id` | URL: `resena_id` | 200. Lista de comentarios de la reseña | Devuelve todos los comentarios |
-| PUT | `url/comentarios/:id` | URL: `id`. Body: `comentario` | 200. Comentario actualizado | Modifica un comentario |
-| DELETE | `url/comentarios/:id` | URL: `id` | 200. Mensaje de confirmación | Borra un comentario |
-
-El campo `fecha_publicacion` lo genera el servidor.
-
-## 7. Categorías
-
-Ruta base: `url/categorias`
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| POST | `url/categorias` | Body: `nombre_cat` | 201. Categoría creada con `nombre_cat` e `id` | Crea una categoría |
-| GET | `url/categorias` | Nada | 200. Lista de categorías | Devuelve todas las categorías |
-| PUT | `url/categorias/:id` | URL: `id`. Body: `nombre_categoria` | 200. Categoría actualizada | Modifica una categoría |
-| DELETE | `url/categorias/:id` | URL: `id` | 200. Mensaje de confirmación | Borra una categoría |
-
-## 8. Ubicaciones de negocios
-
-Ruta base: `url/ubicacionesNegocios`
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| POST | `url/ubicacionesNegocios` | Body: `nombre_direccion`, `provincia`, `ciudad`, `calle`, `numero`, `num_dpto`, `piso`, `referencia` | 201. Mensaje de ubicación creada e `id` | Crea una ubicación para un negocio |
-| GET | `url/ubicacionesNegocios` | Nada | 200. Lista de ubicaciones de negocios | Devuelve todas las ubicaciones |
-| PUT | `url/ubicacionesNegocios/:id` | URL: `id`. Body: `nombre_direccion`, `provincia`, `ciudad`, `calle`, `numero`, `num_dpto`, `piso`, `referencia` | 200. Ubicación actualizada | Modifica una ubicación |
-| DELETE | `url/ubicacionesNegocios/:id` | URL: `id` | 200. Ubicación eliminada | Elimina una ubicación |
-
-## 9. Ubicaciones de usuarios
-
-Ruta base: `url/ubicacionesUsuarios`
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| POST | `url/ubicacionesUsuarios` | Body: `nombre_direccion`, `provincia`, `ciudad`, `calle`, `numero`, `num_dpto`, `piso`, `referencia` | 201. Mensaje de ubicación creada e `id` | Crea una ubicación para el usuario autenticado |
-| GET | `url/ubicacionesUsuarios` | Nada | 200. Lista de ubicaciones del usuario autenticado | Devuelve las ubicaciones del usuario |
-| PUT | `url/ubicacionesUsuarios/:id` | URL: `id`. Body: `nombre_direccion`, `provincia`, `ciudad`, `calle`, `numero`, `num_dpto`, `piso`, `referencia` | 200. Ubicación actualizada | Modifica una ubicación |
-| DELETE | `url/ubicacionesUsuarios/:id` | URL: `id` | 200. Ubicación eliminada | Elimina una ubicación |
-
-## 10. Tarjetas
-
-Ruta base: `url/tarjetas`
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| GET | `url/tarjetas` | Nada | 200. Lista de tarjetas del usuario autenticado | Devuelve las tarjetas guardadas |
-| POST | `url/tarjetas` | Body: `marca`, `alias`, `titular`, `digitos`, `mes_vencimiento`, `anio_vencimiento`, `predeterminada` | 201. Tarjeta creada | Guarda una tarjeta simulada |
-| PUT | `url/tarjetas/:id` | URL: `id`. Body: `marca`, `alias`, `titular`, `digitos`, `mes_vencimiento`, `anio_vencimiento`, `predeterminada` | 200. Tarjeta actualizada | Modifica una tarjeta |
-| DELETE | `url/tarjetas/:id` | URL: `id` | 200. Mensaje de confirmación | Elimina una tarjeta |
-
-Las marcas válidas son `Visa` y `Mastercard`. Solo puede existir una tarjeta predeterminada por usuario.
-
-## 11. Horarios
-
-Ruta base: `url/horarios`
-
-| Método | Ruta | Recibe del front | Devuelve | Descripción |
-|---|---|---|---|---|
-| PUT | `url/horarios/modificarHorario/:negocio_id` | URL: `negocio_id`. Body: los horarios a modificar | 200. Horarios actualizados | Modifica los horarios completos del negocio |
-| PUT | `url/horarios/modificarDia/:negocio_id` | URL: `negocio_id`. Body: datos del día | 200. Día actualizado | Modifica el horario de un día específico |
-
-# Características nuevas implementadas
-
-## Descripción del proyecto
-
-Aplicación web de **delivery y gestión de pedidos** especializada en la venta de productos comestibles. Conecta comercios con clientes mediante una plataforma que permite explorar catálogos, realizar compras, gestionar pedidos y compartir opiniones sobre los productos adquiridos.
-
-El proyecto busca simplificar la experiencia de compra y ofrecer a los vendedores un modelo de negocio basado en suscripciones, eliminando las comisiones por cada venta.
-
-## Objetivos
-
-- Facilitar la compra de productos comestibles con entrega a domicilio.
-- Proporcionar herramientas de gestión para comercios y vendedores.
-- Implementar un sistema de reseñas, comentarios y valoraciones que fomente la transparencia.
-- Ofrecer un modelo SaaS con suscripciones mensuales o anuales, en lugar de comisiones por venta.
-
-## Funcionalidades principales
-
-### Clientes
-
-- Registro e inicio de sesión mediante correo electrónico.
-- Búsqueda y filtrado de productos por categoría y precio.
-- Gestión de direcciones de entrega y tarjetas guardadas.
-- Realización de pedidos con pago simulado en efectivo o tarjeta.
-- Seguimiento del estado de los pedidos.
-- Historial de compras y cancelaciones.
-- Publicación de reseñas, comentarios y valoraciones.
-
-### Vendedores
-
-- Gestión de comercios desde una misma cuenta.
-- Administración de perfiles, horarios y catálogos de productos.
-- Control de disponibilidad de productos.
-- Gestión de pedidos mediante su aceptación o cancelación.
-- Administración de empleados mediante solicitudes y desvinculación.
-- Respuesta a reseñas de sus propios comercios.
-
-### Administradores
-
-- Gestión de categorías globales.
-- Administración de usuarios.
-- Moderación de reseñas y comentarios.
-
-## Gestión de pedidos
-
-El flujo de compra contempla las siguientes etapas:
-
-1. El cliente selecciona los productos de un comercio.
-2. Elige una dirección de entrega y un método de pago.
-3. El pedido queda pendiente de confirmación.
-4. El vendedor acepta o cancela la solicitud.
-5. Si el pedido es aceptado, se procesa el pago con tarjeta o se establece el pago en efectivo contra entrega.
-6. El cliente puede seguir las actualizaciones del pedido hasta su entrega.
-
-## Sistema de reseñas
-
-- Publicación de reseñas con texto y una imagen opcional.
-- Comentarios de clientes y respuestas de los vendedores.
-- Valoraciones positivas o negativas.
-- Recálculo automático de la puntuación media de los productos.
-- Moderación del contenido por parte del administrador.
+| `1` | Administrador | Administración de usuarios, categorías globales y moderación de reseñas |
+| `2` | Vendedor | Creación y gestión de negocios, horarios, ubicaciones, productos, pedidos y empleados |
+| `3` | Empleado | Gestión de pedidos, productos y respuesta a solicitudes laborales de negocios |
+| `4` | Cliente | Gestión de ubicaciones personales y tarjetas, realización de pedidos y publicación de reseñas |
+
+### Errores de autenticación/autorización
+
+| Código | Respuesta | Motivo |
+|---|---|---|
+| `401` | `{ "error": "token no proporcionado" }` | Falta el header `Authorization` |
+| `403` | `{ "error": "No tienes permisos para realizar esta acción" }` | El rol del usuario no está habilitado para la ruta |
+| `403` | `{ "error": "Token inválido" }` | El token expiró, fue alterado o es incorrecto |
+
+---
 
 ## Gestión de imágenes
 
-Las imágenes admitidas son `.jpg`, `.jpeg`, `.png` y `.webp`, con un límite máximo de 5 MB. Los archivos se almacenan en carpetas separadas dentro de `uploads` y se sirven públicamente desde `/uploads`.
+Los endpoints con soporte de imágenes reciben el archivo en `multipart/form-data` bajo el campo **`imagen`**.
 
-Entidades con soporte de imágenes:
+- **Extensiones permitidas:** `.jpg`, `.jpeg`, `.png`, `.webp`
+- **Tamaño máximo:** `5 MB`
+- **Almacenamiento:** `uploads/<entidad>/<entidad>-<id>-<timestamp>.<ext>`
+- **URL pública almacenada en BD:** `/uploads/<entidad>/<archivo>`
+- **Entidades con soporte:** `usuarios`, `negocios`, `productos`, `resenas`
 
-- Usuarios
-- Negocios
-- Productos
-- Reseñas
+---
 
-## Paginación de pedidos
+## Códigos de respuesta HTTP
 
-La ruta `GET /api/pedidos/paginar` permite consultar pedidos paginados mediante los parámetros:
-
-- `pagina`: número de página, comienza en 1.
-- `limit`: cantidad de registros por página.
-- `negocio_id`: enviado en el cuerpo de la petición para filtrar los pedidos del negocio.
-
-La respuesta incluye `pagina`, `limit`, `cantidadRegistros`, `totalPaginas` y el arreglo `data`.
-
-## Seguridad y autenticación
-
-- Contraseñas cifradas con bcrypt.
-- Autenticación mediante JWT con una vigencia de 24 horas.
-- Autorización por roles mediante el middleware `validarUsuario`.
-- Acciones protegidas según el rol del usuario autenticado.
-- Validaciones de permisos y datos obligatorios en las rutas sensibles.
-
-## Modelo de negocio
-
-La aplicación utiliza un modelo **B2B SaaS (Software as a Service)** dirigido a comercios de productos comestibles.
-
-En lugar de cobrar una comisión por cada venta, ofrece suscripciones mensuales o anuales con una tarifa fija. Esto permite a los comercios conservar sus ganancias sin depender del volumen de pedidos.
-
-El sistema contempla renovaciones automáticas y un período de gracia de cinco días ante la falta de pago, tras el cual se desactivan los beneficios de la suscripción.
-
-## Roles de usuario
-
-| Rol | Responsabilidad principal |
+| Código | Significado |
 |---|---|
-| Administrador | Supervisar usuarios, categorías y contenido |
-| Vendedor | Administrar comercios, productos y solicitudes de empleados |
-| Empleado | Gestionar pedidos y solicitudes del negocio |
-| Cliente | Comprar productos, gestionar pedidos y publicar opiniones |
+| `200` | Operación exitosa |
+| `201` | Recurso creado correctamente |
+| `400` | Datos faltantes, inválidos, con emojis, negocio cerrado o producto no disponible |
+| `401` | No autenticado (sin token o credenciales inválidas) |
+| `403` | Acceso denegado / rol o permisos insuficientes / token inválido |
+| `404` | Recurso no encontrado |
+| `409` | Conflicto (email o DNI duplicado, o vinculación existente) |
+| `413` | Archivo supera el límite de 5 MB |
+| `500` | Error interno del servidor |
 
-## Estado del proyecto
+---
 
-Proyecto de desarrollo de una plataforma web de delivery con gestión de comercios, pedidos, suscripciones e interacción entre usuarios.
+## Endpoints de la API
+
+### 0. Estado del servidor
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `GET` | `/` | Pública | Verifica que el servidor esté activo. Responde `"Bienvenidos a la api de KeKeYa!"` |
+
+---
+
+### 1. Usuarios (`/api/usuarios`)
+
+#### Resumen de endpoints
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `POST` | `/api/usuarios/login` | Pública | Inicia sesión y devuelve usuario + token JWT |
+| `GET` | `/api/usuarios` | Admin (`1`) | Lista usuarios paginados y filtrados por rol |
+| `POST` | `/api/usuarios` | Pública | Registra un nuevo usuario (`rol_id`: 2, 3 o 4) |
+| `PUT` | `/api/usuarios` | Roles `2, 3, 4` | Actualiza perfil e imagen del usuario autenticado |
+| `PUT` | `/api/usuarios/estado/:id` | Admin (`1`) | Activa o desactiva un usuario (`eliminado` booleano) |
+| `DELETE` | `/api/usuarios/:id` | Admin (`1`) | Da de baja lógica (`eliminado = 1`) a un usuario |
+
+#### Detalle de endpoints
+
+- **`POST /api/usuarios/login`**
+  - **Body (JSON):** `{ "email": "string", "password": "string" }`
+  - **Respuesta `200`:** `{ "user": { ... }, "token": "<jwt>" }`
+  - **Error `401`:** `{ "error": "Este email no existe" }` (aplica también si `eliminado == 1`) o `{ "error": "Contraseña incorrecta" }`.
+
+- **`GET /api/usuarios`** *(Rol `1`)*
+  - **Query params:**
+    - `rol_id` (**obligatorio**): `2`, `3` o `4`
+    - `pagina` (opcional, default `1`): entero > 0
+    - `limit` (opcional, default `10`): entero > 0
+    - `busqueda` (opcional): filtra por `nombre`, `apellido`, nombre completo, `email` o `dni`
+    - `fechaDesde` / `fechaHasta` (opcional): rango sobre `created_at`
+    - `estado` (opcional, default `"todos"`): `"0"` (activos), `"1"` (eliminados) o `"todos"`
+    - `ordenarPor` (opcional, default `"nombre"`): `"nombre"`, `"apellido"`, `"email"`, `"dni"`, `"created_at"`, `"eliminado"`
+    - `orden` (opcional, default `"ASC"`): `"ASC"` o `"DESC"`
+  - **Respuesta `200`:** Objeto paginado con `pagina`, `limit`, `cantidadRegistros`, `totalPaginas`, `offset`, filtros aplicados y `data` (sin `password_hash`).
+
+- **`POST /api/usuarios`**
+  - **Body (`multipart/form-data` o JSON):**
+    - Obligatorios: `nombre`, `apellido`, `dni` (numérico, mínimo 8 dígitos), `email`, `fecha_nacimiento` (fecha válida no futura), `password` (mínimo 5 caracteres), `rol_id` (`2`, `3` o `4`).
+    - Archivo opcional: `imagen`.
+  - **Notas:** Los usuarios con `rol_id` `2` (Vendedor) o `3` (Empleado) se crean inicialmente con `eliminado = 1` (desactivados). La contraseña se almacena cifrada con `bcrypt`.
+  - **Respuesta `201`:** `{ "message": "Usuario creado con éxito", "id": <number> }`
+  - **Error `409`:** `{ "error": "Ya existe un usuario con ese email o DNI." }`
+
+- **`PUT /api/usuarios`** *(Roles `2, 3, 4` — edita el propio perfil mediante el token)*
+  - **Body (`multipart/form-data` o JSON):** `nombre`, `apellido`, `fecha_nacimiento` (obligatorios). Archivo opcional: `imagen`.
+  - **Respuesta `200`:** `{ "message": "Usuario actualizado con éxito" }` (incluye `"imagen_url"` si se subió imagen).
+
+- **`PUT /api/usuarios/estado/:id`** *(Rol `1`)*
+  - **Body (JSON):** `{ "eliminado": true | false }`
+  - **Restricción:** Un administrador no puede desactivar su propia cuenta (`403`).
+  - **Respuesta `200`:** `{ "message": "Estado del usuario actualizado con éxito", "eliminado": <boolean> }`
+
+- **`DELETE /api/usuarios/:id`** *(Rol `1`)*
+  - **Respuesta `200`:** `{ "message": "Usuario eliminado con éxito" }`
+
+---
+
+### 2. Empleados (`/api/usuarios/empleados`)
+
+#### Resumen de endpoints
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `GET` | `/api/usuarios/empleados/solicitudes` | Empleado (`3`) | Lista todas las solicitudes laborales del empleado autenticado |
+| `GET` | `/api/usuarios/empleados/solicitudes/:id_negocio` | Vendedor (`2`) | Lista las solicitudes enviadas para un negocio del vendedor |
+| `GET` | `/api/usuarios/empleados/:id_negocio` | Vendedor (`2`) | Lista empleados aceptados y paginados de un negocio |
+| `POST` | `/api/usuarios/empleados/solicitud` | Vendedor (`2`) | Envía una solicitud de vinculación a un empleado por email |
+| `PUT` | `/api/usuarios/empleados/respuesta` | Empleado (`3`) | Acepta o rechaza una solicitud pendiente |
+| `PUT` | `/api/usuarios/empleados/desvincular` | Vendedor (`2`) | Desvincula (`estado = 'expulsada'`) a un empleado aceptado |
+
+#### Detalle de endpoints
+
+- **`GET /api/usuarios/empleados/solicitudes`** *(Rol `3`)*
+  - Devuelve arreglo con `id_solicitud`, `estado` (`pendiente`, `aceptada`, `rechazada`, `expulsada`), `created_at`, `id_negocio`, `nombre_negocio`, `imagen_url`, `numero_contacto`, `biografia`, `nombre_vendedor`, `apellido_vendedor`.
+
+- **`GET /api/usuarios/empleados/solicitudes/:id_negocio`** *(Rol `2` dueño del negocio)*
+  - Devuelve arreglo con `id_solicitud`, `estado`, `created_at`, `id_empleado`, `nombre`, `apellido`, `email`, `imagen_url`.
+
+- **`GET /api/usuarios/empleados/:id_negocio`** *(Rol `2` dueño del negocio)*
+  - **Query params:** `pagina` (default `1`), `limit` (default `6`).
+  - **Respuesta `200`:** `{ "empleados": [...], "total": <number>, "pagina": <number>, "totalPaginas": <number> }`
+
+- **`POST /api/usuarios/empleados/solicitud`** *(Rol `2`)*
+  - **Body (JSON):** `{ "email": "empleado@mail.com", "id_negocio": 1 }`
+  - **Validaciones:** El negocio debe pertenecer al vendedor, el usuario destino debe estar activo con `rol_id = 3` y no debe existir una vinculación previa (`409` si ya existe).
+  - **Respuesta `200`:** `{ "message": "Solicitud enviada correctamente" }`
+
+- **`PUT /api/usuarios/empleados/respuesta`** *(Rol `3`)*
+  - **Body (JSON):** `{ "id_negocio": 1, "respuesta": "aceptada" | "rechazada" }`
+  - **Respuesta `200`:** `{ "message": "Te has vinculado correctamente al negocio" }` o `{ "message": "Has rechazado la solicitud correctamente" }`
+
+- **`PUT /api/usuarios/empleados/desvincular`** *(Rol `2`)*
+  - **Body (JSON):** `{ "email": "empleado@mail.com", "id_negocio": 1 }`
+  - **Respuesta `200`:** `{ "message": "Empleado desvinculado correctamente del negocio" }`
+
+---
+
+### 3. Categorías (`/api/categorias`)
+
+#### Resumen de endpoints
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `GET` | `/api/categorias` | Pública | Lista categorías activas paginadas y filtrables |
+| `POST` | `/api/categorias` | Admin (`1`) | Crea una categoría |
+| `PUT` | `/api/categorias/:id` | Admin (`1`) | Modifica el nombre de una categoría |
+| `DELETE` | `/api/categorias/:id` | Admin (`1`) | Elimina lógicamente una categoría |
+
+#### Detalle de endpoints
+
+- **`GET /api/categorias`**
+  - **Query params:** `pagina` (default `1`), `limit` (default `10`), `busqueda` (filtra por `nombre_cat`), `orden` (`"ASC"` o `"DESC"`, default `"ASC"`).
+  - **Respuesta `200`:** `{ "pagina", "limit", "cantidadRegistros", "totalPaginas", "offset", "orden", "data": [{ "nombre_cat", "id" }] }`
+
+- **`POST /api/categorias`** *(Rol `1`)*
+  - **Body (JSON):** `{ "nombre": "Bebidas" }`
+  - **Respuesta `201`:** `{ "message": "Categoría creada exitosamente", "categoria": { "id": <number>, "nombre": "Bebidas" } }`
+
+- **`PUT /api/categorias/:id`** *(Rol `1`)*
+  - **Body (JSON):** `{ "nombre": "Nuevo nombre" }`
+  - **Respuesta `200`:** `{ "message": "Categoría actualizada exitosamente" }`
+
+- **`DELETE /api/categorias/:id`** *(Rol `1`)*
+  - **Respuesta `200`:** `{ "message": "Categoría eliminada exitosamente" }`
+
+---
+
+### 4. Negocios (`/api/negocios`)
+
+#### Resumen de endpoints
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `GET` | `/api/negocios` | Pública | Lista negocios activos con su ubicación y horarios |
+| `GET` | `/api/negocios/:id` | Pública | Obtiene un negocio específico con ubicación y horarios |
+| `POST` | `/api/negocios` | Vendedor (`2`) | Crea un negocio junto a su ubicación, horarios e imagen |
+| `PUT` | `/api/negocios/:id` | Vendedor (`2`) | Actualiza datos básicos e imagen de un negocio propio |
+| `DELETE` | `/api/negocios/:id` | Vendedor (`2`) | Elimina lógicamente un negocio y sus productos |
+
+#### Detalle de endpoints
+
+- **`GET /api/negocios`**
+  - **Query params:**
+    - `limit` (opcional): entero > 0
+    - `user_vendedor` (opcional): entero > 0, filtra por vendedor
+    - `busqueda` (opcional): busca en `nombre` y `biografia`
+    - `estado` (opcional, default `"todos"`): `"todos"`, `"abierto"` o `"cerrado"` (evaluado según día y hora actual del servidor)
+    - `ordenarPor` (opcional, default `"nombre"`): `"nombre"`, `"horario_apertura"`, `"horario_cierre"`
+    - `orden` (opcional, default `"ASC"`): `"ASC"` o `"DESC"`
+  - **Respuesta `200`:** Arreglo de negocios con `horarios` (arreglo) y `ubicaciones` (objeto o `null`).
+
+- **`GET /api/negocios/:id`**
+  - **Respuesta `200`:** Objeto negocio con `horarios` (arreglo) y `ubicacion` (objeto o `null`).
+
+- **`POST /api/negocios`** *(Rol `2` — operación transaccional)*
+  - **Body (`multipart/form-data` o JSON):**
+    - Datos del negocio: `nombre` (obligatorio), `numero_contacto` (opcional), `biografia` (opcional).
+    - Datos de ubicación (en el mismo nivel del body): `nombre_direccion`, `provincia`, `ciudad`, `calle`, `numero` (obligatorios), `num_dpto`, `piso`, `referencia` (opcionales).
+    - `horarios`: arreglo de objetos (o string JSON si se envía por `form-data`). Cada objeto debe contener `dia` (`"L"`, `"MA"`, `"MI"`, `"J"`, `"V"`, `"S"`, `"D"`), `horario_apertura`, `horario_clausura` y `activo`.
+    - Archivo opcional: `imagen`.
+  - **Ejemplo de `horarios`:**
+    ```json
+    [
+      { "dia": "L", "horario_apertura": "09:00:00", "horario_clausura": "21:00:00", "activo": true },
+      { "dia": "MA", "horario_apertura": "09:00:00", "horario_clausura": "21:00:00", "activo": true }
+    ]
+    ```
+  - **Respuesta `201`:** `{ "message": "Negocio creado con éxito", "id": <number>, "ubicacionId": <number>, "imagenUrl": "/uploads/negocios/..." | null }`
+
+- **`PUT /api/negocios/:id`** *(Rol `2` dueño del negocio)*
+  - **Body (`multipart/form-data` o JSON):** `nombre` (obligatorio), `numero_contacto` (opcional), `biografia` (opcional). Archivo opcional: `imagen`.
+  - **Respuesta `200`:** `{ "message": "Negocio actualizado con éxito" }`
+
+- **`DELETE /api/negocios/:id`** *(Rol `2` dueño del negocio)*
+  - Realiza baja lógica del negocio y de todos sus productos asociados (`eliminado = 1`).
+  - **Respuesta `200`:** `{ "message": "Negocio eliminado con éxito" }`
+
+---
+
+### 5. Productos (`/api/productos`)
+
+#### Resumen de endpoints
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `GET` | `/api/productos` | Pública | Lista productos activos con filtros y ordenamiento |
+| `GET` | `/api/productos/:id` | Pública | Obtiene un producto activo por su ID |
+| `POST` | `/api/productos` | Vendedor (`2`), Empleado (`3`) | Crea un producto en un negocio autorizado |
+| `PUT` | `/api/productos/:id` | Roles `1, 2, 3` | Actualiza un producto de un negocio autorizado |
+| `DELETE` | `/api/productos/:id` | Roles `1, 2, 3` | Da de baja lógica a un producto |
+
+#### Detalle de endpoints
+
+- **`GET /api/productos`**
+  - **Query params:**
+    - `limit` (opcional): entero > 0
+    - `busqueda` (opcional): busca en nombre/descripción del producto o nombre del negocio
+    - `categoria_id` (opcional): entero > 0
+    - `precioMin`, `precioMax` (opcionales): números >= 0 (`precioMin <= precioMax`)
+    - `ordenarPor` (opcional, default `"nombre"`): `"precio"`, `"nombre"`, `"puntuacion_media"`, `"created_at"`
+    - `orden` (opcional, default `"ASC"`): `"ASC"` o `"DESC"`
+  - **Respuesta `200`:** Arreglo de productos de negocios activos (incluye `negocio_nombre`).
+
+- **`GET /api/productos/:id`**
+  - **Respuesta `200`:** Objeto del producto activo.
+
+- **`POST /api/productos`** *(Roles `2, 3` con permiso sobre `negocio_id`)*
+  - **Body (`multipart/form-data` o JSON):**
+    - Obligatorios: `nombre`, `precio` (>= 0), `categoria_id` (> 0), `negocio_id` (> 0).
+    - Opcionales: `puntuacion_media` (0 a 5, default `0`), `esta_disponible` (`"0"`, `"1"` o `null`), `descripcion`.
+    - Archivo opcional: `imagen`.
+  - **Respuesta `201`:** `{ "message": "Producto creado con éxito", "id": <number> }`
+
+- **`PUT /api/productos/:id`** *(Roles `1, 2, 3` con permiso sobre el negocio del producto)*
+  - **Body (`multipart/form-data` o JSON):**
+    - Obligatorios: `nombre`, `precio` (>= 0), `categoria_id` (> 0), `negocio_id` (> 0, debe coincidir con el del producto).
+    - Opcionales: `puntuacion_media` (0 a 5), `esta_disponible` (`0`, `1`, `true`, `false`, `"0"`, `"1"`, `"true"`, `"false"`, `null`), `descripcion`.
+    - Archivo opcional: `imagen`.
+  - **Respuesta `200`:** `{ "message": "Producto actualizado con éxito" }`
+
+- **`DELETE /api/productos/:id`** *(Roles `1, 2, 3` con permiso sobre el negocio del producto)*
+  - **Respuesta `200`:** `{ "message": "Producto eliminado con éxito" }`
+
+---
+
+### 6. Pedidos (`/api/pedidos`)
+
+#### Resumen de endpoints
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `GET` | `/api/pedidos` | Roles `1, 2, 3` | Lista pedidos activos de un negocio |
+| `GET` | `/api/pedidos/paginar` | Roles `1, 2, 3` | Lista pedidos paginados de un negocio con sus detalles |
+| `GET` | `/api/pedidos/mis-pedidos` | Cliente (`4`) | Lista los pedidos del cliente autenticado con sus detalles |
+| `GET` | `/api/pedidos/historial` | Roles `1, 2, 3` | Historial paginado, filtrable y ordenado de pedidos de un negocio |
+| `GET` | `/api/pedidos/:id` | Roles `1, 2, 3, 4` | Obtiene un pedido específico junto con sus detalles |
+| `POST` | `/api/pedidos` | Cliente (`4`) | Crea un pedido en un negocio abierto con productos disponibles |
+| `PUT` | `/api/pedidos/:id` | Vendedor (`2`), Empleado (`3`) | Actualiza el estado de un pedido activo |
+| `DELETE` | `/api/pedidos/:id` | Roles `1, 2, 3` | Da de baja lógica (`eliminado = 1`) a un pedido |
+
+#### Detalle de endpoints
+
+- **`GET /api/pedidos`** *(Roles `1, 2, 3`)*
+  - **Parámetro obligatorio:** `negocio_id` (> 0, por query o body).
+  - **Respuesta `200`:** Arreglo de pedidos activos con `cliente_nombre` y `cliente_apellido`.
+
+- **`GET /api/pedidos/paginar`** *(Roles `1, 2, 3`)*
+  - **Parámetros:** `negocio_id` (obligatorio, por query o body), `pagina` (query, default `1`), `limit` (query, default `10`).
+  - **Respuesta `200`:** `{ "pagina", "limit", "cantidadRegistros", "totalPaginas", "data": [...] }` (cada pedido incluye `detalles` con `producto_nombre` y `producto_imagen`).
+
+- **`GET /api/pedidos/mis-pedidos`** *(Rol `4`)*
+  - **Respuesta `200`:** Arreglo de pedidos activos del usuario autenticado (`ORDER BY id DESC`), incluyendo `negocio_nombre`, `negocio_imagen` y `detalles`.
+
+- **`GET /api/pedidos/historial`** *(Roles `1, 2, 3`)*
+  - **Parámetro obligatorio:** `negocio_id` (> 0, por query o body).
+  - **Query params opcionales:**
+    - `pagina` (default `1`), `limit` (default `10`)
+    - `busqueda` (busca por `id` de pedido, `nombre` o `apellido` del cliente)
+    - `estado` (default `"todos"`; `"rechazado"` incluye `eliminado = 1 OR estado = 'rechazado'`)
+    - `totalMin`, `totalMax` (rango sobre `total_calculado`)
+    - `horaDesde`, `horaHasta` (formato de hora sobre `TIME(created_at)`)
+    - `ordenarPor` (`"id"`, `"cliente"`, `"total"`, `"estado"`; default `"id"`)
+    - `orden` (`"ASC"` o `"DESC"`, default `"DESC"`)
+  - **Respuesta `200`:** `{ "pagina", "limit", "offset", "cantidadRegistros", "totalPaginas", "data": [...] }` (cada pedido incluye `total_calculado` y `detalles`).
+
+- **`GET /api/pedidos/:id`** *(Roles `1, 2, 3, 4`)*
+  - **Respuesta `200`:** Objeto del pedido junto con su arreglo `detalles`.
+
+- **`POST /api/pedidos`** *(Rol `4`)*
+  - **Body (JSON):**
+    ```json
+    {
+      "negocio_id": 1,
+      "productos": [
+        { "producto_id": 10, "cantidad": 2 },
+        { "producto_id": 12, "cantidad": 1 }
+      ]
+    }
+    ```
+  - **Validaciones:** El servidor verifica que el negocio esté abierto en el día y horario actual (`negocioEstaAbierto`), que todos los productos existan, estén disponibles (`esta_disponible = 1`) y pertenezcan al `negocio_id`. El `precio_unitario` se obtiene desde la base de datos y el pedido inicia con estado `'entrante'`.
+  - **Respuesta `201`:** `{ "message": "Pedido creado con éxito", "id": <number>, "detalles": { "message", "registrosInsertados", "primerIdGenerado" } }`
+
+- **`PUT /api/pedidos/:id`** *(Roles `2, 3`)*
+  - **Body (JSON):** `{ "estado": "en_preparacion" }`
+  - **Respuesta `200`:** `{ "message": "Estado del pedido actualizado con éxito" }`
+
+- **`DELETE /api/pedidos/:id`** *(Roles `1, 2, 3`)*
+  - **Respuesta `200`:** `{ "message": "Pedido eliminado con éxito" }`
+
+---
+
+### 7. Reseñas (`/api/resenas`)
+
+#### Resumen de endpoints
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `GET` | `/api/resenas` | Pública | Lista reseñas activas paginadas (filtrable por producto) |
+| `POST` | `/api/resenas` | Cliente (`4`) | Publica una reseña sobre un producto |
+| `PUT` | `/api/resenas/:id` | Cliente (`4`) | Modifica una reseña propia |
+| `DELETE` | `/api/resenas/:id` | Admin (`1`) | Elimina lógicamente una reseña |
+
+#### Detalle de endpoints
+
+- **`GET /api/resenas`**
+  - **Query params:** `pagina` (default `1`), `limit` (default `10`), `producto_id` (opcional, entero > 0).
+  - **Respuesta `200`:** `{ "data": [...], "total": <number>, "pagina": <number>, "limit": <number>, "totalPaginas": <number> }` (incluye `nombre_cliente`, `img_perfil`, `img_comentario`, `nombre_producto`, `nombre_negocio`).
+
+- **`POST /api/resenas`** *(Rol `4`)*
+  - **Body (`multipart/form-data` o JSON):**
+    - `puntuacion`: número entre `1` y `5` (obligatorio)
+    - `producto_id`: ID del producto (> 0, obligatorio)
+    - `texto`: máximo 200 caracteres (obligatorio si no se adjunta `imagen`)
+    - `imagen`: archivo opcional (obligatorio si no se envía `texto`)
+  - **Respuesta `201`:** `{ "message": "Reseña creada con éxito", "id": <number> }`
+
+- **`PUT /api/resenas/:id`** *(Rol `4` autor de la reseña)*
+  - **Body (`multipart/form-data` o JSON):** `puntuacion` (`1` a `5`), `texto` (máximo 200 caracteres) y archivo opcional `imagen` (al menos `texto` o `imagen` debe estar presente).
+  - **Respuesta `200`:** `{ "message": "Reseña actualizada con éxito" }`
+
+- **`DELETE /api/resenas/:id`** *(Rol `1`)*
+  - **Respuesta `200`:** `{ "message": "Reseña eliminada con éxito" }`
+
+---
+
+### 8. Tarjetas (`/api/tarjetas`)
+
+Todas las rutas de tarjetas requieren rol **Cliente (`4`)** y operan únicamente sobre las tarjetas del usuario autenticado.
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `GET` | `/api/tarjetas` | Cliente (`4`) | Lista las tarjetas guardadas del usuario (`predeterminada DESC, id DESC`) |
+| `POST` | `/api/tarjetas` | Cliente (`4`) | Crea una tarjeta simulada |
+| `PUT` | `/api/tarjetas/:id` | Cliente (`4`) | Actualiza una tarjeta existente del usuario |
+| `DELETE` | `/api/tarjetas/:id` | Cliente (`4`) | Elimina físicamente una tarjeta del usuario |
+
+- **Body para `POST` y `PUT` (JSON):**
+  ```json
+  {
+    "marca": "Visa",
+    "alias": "Personal",
+    "titular": "Juan Pérez",
+    "digitos": "1234",
+    "mes_vencimiento": 12,
+    "anio_vencimiento": 2029,
+    "predeterminada": true
+  }
+  ```
+- **Validaciones:**
+  - `marca`: `"Visa"` o `"Mastercard"`.
+  - `mes_vencimiento`: entero entre `1` y `12`.
+  - `anio_vencimiento`: entero entre `2000` y `2099`.
+  - `predeterminada`: booleano (`true` o `false`, default `false`). Al establecer una en `true`, las demás tarjetas del usuario pasan a `false`.
+
+---
+
+### 9. Horarios (`/api/horarios`)
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `PUT` | `/api/horarios/modificarHorarios/:negocio_id` | Vendedor (`2`) | Actualiza los horarios de uno o más días de un negocio propio |
+
+- **Body (JSON):**
+  ```json
+  {
+    "horarios": [
+      {
+        "dia": "L",
+        "horario_apertura": "09:00",
+        "horario_clausura": "21:00",
+        "activo": true
+      }
+    ]
+  }
+  ```
+- **Validaciones:**
+  - `dia`: `"L"`, `"MA"`, `"MI"`, `"J"`, `"V"`, `"S"`, `"D"`.
+  - `horario_apertura` y `horario_clausura`: formato `HH:MM` o `HH:MM:SS` (`horario_clausura` debe ser posterior a `horario_apertura`).
+  - `activo`: booleano o `0`/`1`.
+- **Respuesta `200`:** `{ "message": "Horarios actualizados con éxito", "dias_actualizados": <number> }`
+
+---
+
+### 10. Ubicaciones de negocios (`/api/ubicacionesNegocios`)
+
+*(Nota: la creación de la ubicación de un negocio se realiza de forma transaccional al crear el negocio en `POST /api/negocios`.)*
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `GET` | `/api/ubicacionesNegocios` | Pública | Lista todas las ubicaciones o filtra por `?negocio_id=<id>` |
+| `PUT` | `/api/ubicacionesNegocios/:id` | Vendedor (`2`) | Actualiza la ubicación de un negocio perteneciente al vendedor |
+
+- **Body para `PUT /api/ubicacionesNegocios/:id` (JSON):**
+  - Obligatorios (todos `string`): `nombre_direccion`, `provincia`, `ciudad`, `calle`, `numero`.
+  - Opcionales (`string` o `null`): `num_dpto`, `piso`, `referencia`.
+- **Respuesta `200`:** `{ "message": "Ubicación del negocio actualizada con éxito" }`
+
+---
+
+### 11. Ubicaciones de usuarios (`/api/ubicacionesUsuarios`)
+
+Todas las rutas requieren rol **Cliente (`4`)** y operan únicamente sobre las direcciones del usuario autenticado.
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| `GET` | `/api/ubicacionesUsuarios` | Cliente (`4`) | Lista las ubicaciones del usuario autenticado |
+| `POST` | `/api/ubicacionesUsuarios` | Cliente (`4`) | Crea una nueva dirección para el usuario |
+| `PUT` | `/api/ubicacionesUsuarios/:id` | Cliente (`4`) | Actualiza una dirección del usuario |
+| `DELETE` | `/api/ubicacionesUsuarios/:id` | Cliente (`4`) | Elimina físicamente una dirección del usuario |
+
+- **Body para `POST` y `PUT` (JSON):** `nombre_direccion`, `provincia`, `ciudad`, `calle`, `numero`, `num_dpto`, `piso`, `referencia`.
+- **Respuestas:**
+  - `POST`: `201` `{ "message": "Ubicación del usuario creada con éxito", "id": <number> }`
+  - `PUT`: `200` `{ "message": "Ubicación del usuario actualizada con éxito" }`
+  - `DELETE`: `200` `{ "message": "Ubicación del usuario eliminada con éxito" }`
