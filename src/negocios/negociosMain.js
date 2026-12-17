@@ -6,11 +6,6 @@ const { validarUsuario } = require("../middlewares/auth");
 const { guardarArchivo, reemplazarArchivo} = require("../gestionarImagenes/gestion");
 const crearUbicacion = require("./crearUbicacion");
 const crearHorario = require("./crearHorario"); 
-router.use(fileUpload({
-    limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
-    abortOnLimit: true,
-    responseOnLimit: 'El archivo es demasiado grande. El tamaño máximo permitido es de 5MB.'
-}));
 
 router.get("/", async (req, res) => {
     try {
@@ -189,7 +184,7 @@ router.get("/", async (req, res) => {
 router.get("/:id", async (req, res) => {
     try {
         const { id } = req.params;
-
+        
         const negocioIdNum = Number(id);
         if (!id || Number.isNaN(negocioIdNum)) {
             return res.status(400).json({
@@ -275,7 +270,7 @@ router.get("/:id", async (req, res) => {
 router.post("/", validarUsuario([2]), async (req, res) => {
     let conn;
     let nombreArchivoGuardado = null;
-
+    
     try {
         const {
             nombre,
