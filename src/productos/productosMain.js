@@ -77,7 +77,7 @@ router.get("/", async (req, res) => {
             });
         }
 
-        // Validar columna de ordenamiento (mapeo seguro para evitar SQL injection)
+        // Validar columna de ordenamiento
         const columnasPermitidas = [
             "precio",
             "nombre",

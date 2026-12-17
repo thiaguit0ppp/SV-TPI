@@ -14,7 +14,6 @@ router.use(fileUpload({
 
 router.get("/", async (req, res) => {
     try {
-        console.log("se recibio una peticion")
         const limite = Number(req.query.limit);
         const userVendedor = Number(req.query.user_vendedor);
 
@@ -140,38 +139,21 @@ router.get("/", async (req, res) => {
             [ids]
         );
 
-        const horariosPorNegocio = new Map();
-        for (const horario of horarios) {
-            if (!horariosPorNegocio.has(horario.negocio_id)) {
-                horariosPorNegocio.set(horario.negocio_id, []);
-            }
-            horariosPorNegocio.get(horario.negocio_id).push({
-                id: horario.id,
-                dia: horario.dia,
-                horario_apertura: horario.horario_apertura,
-                horario_clausura: horario.horario_clausura,
-                activo: horario.activo
-            });
-        }
-
-        const ubicacionesPorNegocio = new Map();
-        for (const fila of filas) {
-            if (fila.ubicacion_id !== null && fila.ubicacion_id !== undefined) {
-                ubicacionesPorNegocio.set(fila.id, {
-                    id: fila.ubicacion_id,
-                    nombre_direccion: fila.ubicacion_nombre_direccion,
-                    provincia: fila.ubicacion_provincia,
-                    ciudad: fila.ubicacion_ciudad,
-                    numero: fila.ubicacion_numero,
-                    depto: fila.ubicacion_depto,
-                    piso: fila.ubicacion_piso,
-                    referencia: fila.ubicacion_referencia,
-                    calle: fila.ubicacion_calle,
-                    barrio: fila.ubicacion_barrio,
-                    negocio_id: fila.ubicacion_negocio_id
-                });
-            }
-        }
+        const ubicaciones = filas
+            .filter((fila) => fila.ubicacion_id !== null && fila.ubicacion_id !== undefined)
+            .map((fila) => ({
+                id: fila.ubicacion_id,
+                nombre_direccion: fila.ubicacion_nombre_direccion,
+                provincia: fila.ubicacion_provincia,
+                ciudad: fila.ubicacion_ciudad,
+                numero: fila.ubicacion_numero,
+                depto: fila.ubicacion_depto,
+                piso: fila.ubicacion_piso,
+                referencia: fila.ubicacion_referencia,
+                calle: fila.ubicacion_calle,
+                barrio: fila.ubicacion_barrio,
+                negocio_id: fila.ubicacion_negocio_id
+            }));
 
         const resultado = filas.map((fila) => ({
             id: fila.id,
@@ -182,8 +164,16 @@ router.get("/", async (req, res) => {
             user_vendedor: fila.user_vendedor,
             created_at: fila.created_at,
             eliminado: fila.eliminado,
-            horarios: horariosPorNegocio.get(fila.id) ?? [],
-            ubicaciones: ubicacionesPorNegocio.get(fila.id) ?? null
+            horarios: horarios
+                .filter((h) => h.negocio_id === fila.id)
+                .map((h) => ({
+                    id: h.id,
+                    dia: h.dia,
+                    horario_apertura: h.horario_apertura,
+                    horario_clausura: h.horario_clausura,
+                    activo: h.activo
+                })),
+            ubicaciones: ubicaciones.find((u) => u.negocio_id === fila.id) ?? null
         }));
 
         return res.status(200).json(resultado);
