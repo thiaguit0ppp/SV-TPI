@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const fileUpload = require("express-fileupload");
 const app = express();
 
 const path = require('path'); 
@@ -18,7 +19,15 @@ const horariosRouter = require("./horarios/horariosMain");
 const ubicacionesNegociosRouter = require("./ubicaciones/ubicacionesNegociosMain");
 const ubicacionesUsuariosRouter = require("./ubicaciones/ubicacionesUsuariosMain");
 
+const { bloquearEmojisEnBody } =require("./middlewares/bloquearEmojis")
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+app.use(fileUpload({
+  limits: { fileSize: 5 * 1024 * 1024 },
+  abortOnLimit: true,
+  responseOnLimit: 'El archivo es demasiado grande. El tamaño máximo permitido es de 5MB.'
+}));
+app.use(bloquearEmojisEnBody);
 
 app.use(cors());
 

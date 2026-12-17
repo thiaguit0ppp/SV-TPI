@@ -1,17 +1,10 @@
 const router = require("express").Router();
 const db = require("../config/db");
-const fileUpload = require('express-fileupload');
 
 const { validarCredenciales, hashPassword } = require("./login");
 const { generarToken, validarUsuario } = require("../middlewares/auth");
 const { guardarArchivo, reemplazarArchivo } = require("../gestionarImagenes/gestion");
 const empleadosRouter = require("./empleados");
-
-router.use(fileUpload({
-    limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
-    abortOnLimit: true,
-    responseOnLimit: 'El archivo es demasiado grande. El tamaño máximo permitido es de 5MB.'
-}));
 
 router.use("/empleados", empleadosRouter);
 
