@@ -463,22 +463,4 @@ router.put("/estado/:id", validarUsuario([1]), async (req, res) => {
     }
 });
 
-router.delete("/:id", validarUsuario([1]), async (req, res) => {
-    try {
-        const { id } = req.params;
-        const sql = "UPDATE usuarios SET eliminado = 1 WHERE id = ?";
-
-        if (!id || Number(id) <= 0) {
-            return res.status(400).json({
-                error: "Id requerido o invalido"
-            });
-        }
-
-        await db.query(sql, [id]);
-        res.status(200).json({ message: "Usuario eliminado con éxito" });
-    } catch (error) {
-        res.status(500).json({ error: error.message })
-    }
-});
-
 module.exports = router;
