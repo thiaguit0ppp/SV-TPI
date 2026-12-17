@@ -4,7 +4,8 @@ const fileUpload = require('express-fileupload');
 
 const { validarUsuario } = require("../middlewares/auth");
 const { guardarArchivo, reemplazarArchivo} = require("../gestionarImagenes/gestion");
-
+const crearUbicacion = require("./crearUbicacion");
+const crearHorario = require("./crearHorario"); 
 router.use(fileUpload({
     limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
     abortOnLimit: true,
@@ -15,11 +16,28 @@ router.get("/", async (req, res) => {
     try {
         const limite = Number(req.query.limit);
         const userVendedor = Number(req.query.user_vendedor);
-        let sqlNegocios = "SELECT * FROM negocios WHERE eliminado = 0";
+        let sqlNegocios = `
+            SELECT
+                n.*,
+                u.id AS ubicacion_id,
+                u.nombre_direccion AS ubicacion_nombre_direccion,
+                u.provincia AS ubicacion_provincia,
+                u.ciudad AS ubicacion_ciudad,
+                u.numero AS ubicacion_numero,
+                u.depto AS ubicacion_depto,
+                u.piso AS ubicacion_piso,
+                u.referencia AS ubicacion_referencia,
+                u.calle AS ubicacion_calle,
+                u.barrio AS ubicacion_barrio,
+                u.negocio_id AS ubicacion_negocio_id
+            FROM negocios n
+            LEFT JOIN ubicaciones_negocios u ON u.negocio_id = n.id
+            WHERE n.eliminado = 0
+        `;
         const params = [];
 
         if (Number.isInteger(userVendedor) && userVendedor > 0) {
-            sqlNegocios += " AND user_vendedor = ?";
+            sqlNegocios += " AND n.user_vendedor = ?";
             params.push(userVendedor);
         }
 
@@ -29,13 +47,14 @@ router.get("/", async (req, res) => {
             params.push(limite);
         }
 
-        const [negocios] = await db.query(sqlNegocios, params);
+        console.log(sqlNegocios)
+        const [filas] = await db.query(sqlNegocios, params);
 
-        if (negocios.length === 0) {
+        if (filas.length === 0) {
             return res.status(200).json([]);
         }
 
-        const ids = negocios.map((n) => n.id);
+        const ids = filas.map((fila) => fila.id);
         const [horarios] = await db.query(
             `SELECT id, negocio_id, dia, horario_apertura, horario_clausura, activo
              FROM tablero_horarios
@@ -58,9 +77,36 @@ router.get("/", async (req, res) => {
             });
         }
 
-        const resultado = negocios.map((negocio) => ({
-            ...negocio,
-            horarios: horariosPorNegocio.get(negocio.id) ?? []
+        const ubicacionesPorNegocio = new Map();
+        for (const fila of filas) {
+            if (fila.ubicacion_id !== null && fila.ubicacion_id !== undefined) {
+                ubicacionesPorNegocio.set(fila.id, {
+                    id: fila.ubicacion_id,
+                    nombre_direccion: fila.ubicacion_nombre_direccion,
+                    provincia: fila.ubicacion_provincia,
+                    ciudad: fila.ubicacion_ciudad,
+                    numero: fila.ubicacion_numero,
+                    depto: fila.ubicacion_depto,
+                    piso: fila.ubicacion_piso,
+                    referencia: fila.ubicacion_referencia,
+                    calle: fila.ubicacion_calle,
+                    barrio: fila.ubicacion_barrio,
+                    negocio_id: fila.ubicacion_negocio_id
+                });
+            }
+        }
+
+        const resultado = filas.map((fila) => ({
+            id: fila.id,
+            nombre: fila.nombre,
+            imagen_url: fila.imagen_url,
+            numero_contacto: fila.numero_contacto,
+            biografia: fila.biografia,
+            user_vendedor: fila.user_vendedor,
+            created_at: fila.created_at,
+            eliminado: fila.eliminado,
+            horarios: horariosPorNegocio.get(fila.id) ?? [],
+            ubicaciones: ubicacionesPorNegocio.get(fila.id) ?? null
         }));
 
         return res.status(200).json(resultado);
@@ -85,9 +131,22 @@ router.get("/:id", async (req, res) => {
         }
 
         const [negocios] = await db.query(
-            `SELECT *
-             FROM negocios
-             WHERE id = ? AND eliminado = 0`,
+            `SELECT
+                n.*,
+                u.id AS ubicacion_id,
+                u.nombre_direccion AS ubicacion_nombre_direccion,
+                u.provincia AS ubicacion_provincia,
+                u.ciudad AS ubicacion_ciudad,
+                u.numero AS ubicacion_numero,
+                u.depto AS ubicacion_depto,
+                u.piso AS ubicacion_piso,
+                u.referencia AS ubicacion_referencia,
+                u.calle AS ubicacion_calle,
+                u.barrio AS ubicacion_barrio,
+                u.negocio_id AS ubicacion_negocio_id
+             FROM negocios n
+             LEFT JOIN ubicaciones_negocios u ON u.negocio_id = n.id
+             WHERE n.id = ? AND n.eliminado = 0`,
             [negocioIdNum]
         );
 
@@ -105,29 +164,96 @@ router.get("/:id", async (req, res) => {
             [negocioIdNum]
         );
 
-        const negocio = {
-            ...negocios[0],
-            horarios
-        };
+        const fila = negocios[0];
+        let ubicacion = null;
 
+        if (fila.ubicacion_id !== null && fila.ubicacion_id !== undefined) {
+            ubicacion = {
+                id: fila.ubicacion_id,
+                nombre_direccion: fila.ubicacion_nombre_direccion,
+                provincia: fila.ubicacion_provincia,
+                ciudad: fila.ubicacion_ciudad,
+                numero: fila.ubicacion_numero,
+                depto: fila.ubicacion_depto,
+                piso: fila.ubicacion_piso,
+                referencia: fila.ubicacion_referencia,
+                calle: fila.ubicacion_calle,
+                barrio: fila.ubicacion_barrio,
+                negocio_id: fila.ubicacion_negocio_id
+            };
+        }
+
+        const negocio = {
+            id: fila.id,
+            nombre: fila.nombre,
+            imagen_url: fila.imagen_url,
+            numero_contacto: fila.numero_contacto,
+            biografia: fila.biografia,
+            user_vendedor: fila.user_vendedor,
+            created_at: fila.created_at,
+            eliminado: fila.eliminado,
+            horarios: horarios,
+            ubicacion: ubicacion
+        };
+        console.log(negocio);
         return res.status(200).json(negocio);
     } catch (error) {
-        return res.status(500).json({ error: error.message });
+        console.error("Error al obtener negocio por id:", error);
+
+        return res.status(500).json({
+            error: "Error interno del servidor"
+        });
     }
 });
 
-
 router.post("/", validarUsuario([2]), async (req, res) => {
-    try {
-        const { nombre, numero_contacto, biografia } = req.body;
-        const img = req.files?.imagen;
-        const user_vendedor = req.user.id;
+    let conn;
+    let nombreArchivoGuardado = null;
 
-        if (!nombre) {
+    try {
+        const {
+            nombre,
+            numero_contacto,
+            biografia,
+            nombre_direccion,
+            provincia,
+            ciudad,
+            calle,
+            numero,
+            num_dpto,
+            piso,
+            referencia,
+            horarios
+        } = req.body;
+
+        const img = req.files && req.files.imagen ? req.files.imagen : undefined;
+        const user_vendedor = req.user && req.user.id ? req.user.id : null;
+
+        if (!user_vendedor) {
+            return res.status(401).json({
+                error: "Usuario no autenticado"
+            });
+        }
+
+        if (typeof nombre !== "string" || nombre.trim().length === 0) {
             return res.status(400).json({
                 error: "El nombre del negocio es obligatorio"
             });
         }
+
+        let horariosParseados = horarios;
+        if (typeof horarios === "string") {
+            try {
+                horariosParseados = JSON.parse(horarios);
+            } catch (parseError) {
+                return res.status(400).json({
+                    error: "El formato de horarios no es válido"
+                });
+            }
+        }
+
+        conn = await db.getConnection();
+        await conn.beginTransaction();
 
         const sqlNegocio = `
             INSERT INTO negocios
@@ -135,54 +261,88 @@ router.post("/", validarUsuario([2]), async (req, res) => {
             VALUES (?, ?, ?, ?)
         `;
 
-        const [resultNegocio] = await db.query(sqlNegocio, [
-            nombre,
-            numero_contacto || null,
-            biografia || null,
+        const [resultNegocio] = await conn.query(sqlNegocio, [
+            nombre.trim(),
+            numero_contacto ? String(numero_contacto).trim() : null,
+            biografia ? String(biografia).trim() : null,
             user_vendedor
         ]);
 
         const negocioId = resultNegocio.insertId;
 
-        const DIAS_SEMANA = ["L", "MA", "MI", "J", "V", "S", "D"];
-        const HORARIO_APERTURA_DEFAULT = "08:00:00";
-        const HORARIO_CLAUSURA_DEFAULT = "17:00:00";
+        const resultadoUbicacion = await crearUbicacion({
+            nombre_direccion,
+            provincia,
+            ciudad,
+            calle,
+            numero,
+            num_dpto,
+            piso,
+            referencia,
+            negocio_id: negocioId,
+        }, conn);
 
-        const valoresHorarios = DIAS_SEMANA.map((dia) => [
-            dia,
-            HORARIO_APERTURA_DEFAULT,
-            HORARIO_CLAUSURA_DEFAULT,
-            negocioId,
-            1
-        ]);
-
-        const sqlHorarios = `
-            INSERT INTO tablero_horarios
-                (dia, horario_apertura, horario_clausura, negocio_id, activo)
-            VALUES ?
-        `;
-
-        await db.query(sqlHorarios, [valoresHorarios]);
-
-        if (img) {
-            try {
-                const nombreArchivo = await guardarArchivo(img, resultNegocio.insertId, 'negocios');
-                const urlImagen = `/uploads/negocios/${nombreArchivo}`;
-
-                const actualizarImagenSql = "UPDATE negocios SET imagen_url = ? WHERE id = ?";
-                console.log(urlImagen, resultNegocio.insertId);
-                await db.query(actualizarImagenSql, [urlImagen, resultNegocio.insertId]);
-            } catch (error) {
-                return res.status(500).json({ error: error.message });
-            }
+        if (!resultadoUbicacion.ok) {
+            await conn.rollback();
+            return res.status(resultadoUbicacion.status || 400).json({
+                error: resultadoUbicacion.error
+            });
         }
+
+        const resultadoHorarios = await crearHorario(negocioId, horariosParseados, conn);
+
+        if (!resultadoHorarios.ok) {
+            await conn.rollback();
+            return res.status(resultadoHorarios.status || 400).json({
+                error: resultadoHorarios.error
+            });
+        }
+
+        let urlImagen = null;
+        if (img) {
+            nombreArchivoGuardado = await guardarArchivo(img, negocioId, "negocios");
+            urlImagen = "/uploads/negocios/" + nombreArchivoGuardado;
+
+            const actualizarImagenSql = "UPDATE negocios SET imagen_url = ? WHERE id = ?";
+            await conn.query(actualizarImagenSql, [urlImagen, negocioId]);
+        }
+
+        await conn.commit();
 
         return res.status(201).json({
             message: "Negocio creado con éxito",
-            id: negocioId
+            id: negocioId,
+            ubicacionId: resultadoUbicacion.id,
+            imagenUrl: urlImagen
         });
     } catch (error) {
-        return res.status(500).json({ error: error.message });
+        if (conn) {
+            try {
+                await conn.rollback();
+            } catch (rollbackError) {
+                console.error("Error al hacer rollback:", rollbackError);
+            }
+        }
+
+        if (nombreArchivoGuardado) {
+            try {
+                await eliminarArchivo(nombreArchivoGuardado, "negocios");
+            } catch (cleanupError) {
+                console.error("Error al limpiar archivo tras fallo:", cleanupError);
+            }
+        }
+
+        console.error("Error en POST /negocios:", error);
+        const statusCode = error.statusCode || 500;
+        const mensaje = statusCode < 500 && error.message
+            ? error.message
+            : "Error interno al crear el negocio";
+
+        return res.status(statusCode).json({ error: mensaje });
+    } finally {
+        if (conn) {
+            conn.release();
+        }
     }
 });
 

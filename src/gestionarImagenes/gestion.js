@@ -56,23 +56,31 @@ async function guardarArchivo(archivo, id, entidad) {
     return nombreArchivo;
 }
 
+async function eliminarArchivo(archivoOUrl, entidad) {
+    if (!archivoOUrl) return;
+
+    if (!entidad || !ENTIDADES_PERMITIDAS.includes(entidad)) {
+        throw new Error('Entidad no válida.');
+    }
+
+    const nombreArchivo = path.basename(archivoOUrl);
+    const rutaArchivo = path.join(__dirname, '..', '..', 'uploads', entidad, nombreArchivo);
+
+    try {
+        await fs.unlink(rutaArchivo);
+    } catch (error) {
+        if (error.code !== 'ENOENT') {
+            throw new Error(`Error al eliminar el archivo: ${error.message}`);
+        }
+    }
+}
+
 const reemplazarArchivo = async (imgNueva, imgAnterior, id, carpeta) => {
-    // Guardar primero la imagen nueva
     const nombreNuevo = await guardarArchivo(imgNueva, id, carpeta);
 
-    // Si existe una imagen anterior, eliminarla
     if (imgAnterior) {
-        const nombreAnterior = path.basename(imgAnterior);
-        
-        const rutaAnterior = path.join(
-            process.cwd(),
-            'uploads',
-            carpeta,
-            nombreAnterior
-        );
-
         try {
-            await fs.unlink(rutaAnterior);
+            await eliminarArchivo(imgAnterior, carpeta);
         } catch (error) {
             throw new Error(`Error al eliminar la imagen anterior: ${error.message}`);
         }
@@ -81,4 +89,4 @@ const reemplazarArchivo = async (imgNueva, imgAnterior, id, carpeta) => {
     return nombreNuevo;
 };
 
-module.exports = { guardarArchivo, reemplazarArchivo };
+module.exports = { guardarArchivo, eliminarArchivo, reemplazarArchivo };
