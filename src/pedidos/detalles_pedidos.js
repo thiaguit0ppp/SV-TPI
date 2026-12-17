@@ -2,7 +2,12 @@ const db = require("../config/db");
 
 async function obtenerDetalles(id_pedido) {
     try {
-        const sql = "SELECT * FROM detalle_pedidos WHERE pedido_id = ?";
+        const sql = `
+            SELECT dp.*, p.nombre AS producto_nombre, p.imagen_url AS producto_imagen
+            FROM detalle_pedidos dp
+            LEFT JOIN productos p ON dp.producto_id = p.id
+            WHERE dp.pedido_id = ?
+        `;
         const [rows] = await db.query(sql, [id_pedido]);
         return rows;
     } catch (error) {
