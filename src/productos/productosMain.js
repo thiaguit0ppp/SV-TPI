@@ -17,20 +17,156 @@ router.use(fileUpload({
 
 router.get("/", async (req, res) => {
     try {
-        const limite = Number(req.query.limit);
-        let sql = "SELECT * FROM productos WHERE eliminado = 0";
-        const params = [];
 
-        if (Number.isInteger(limite) && limite > 0) {
-            sql += " LIMIT ?";
-            params.push(limite);
+        const limite = req.query.limit !== undefined && req.query.limit !== ""
+            ? Number(req.query.limit)
+            : null;
+
+        const busqueda = req.query.busqueda?.trim() || "";
+        const categoria_id = req.query.categoria_id !== undefined && req.query.categoria_id !== ""
+            ? Number(req.query.categoria_id)
+            : null;
+
+        const precioMin = req.query.precioMin !== undefined && req.query.precioMin !== ""
+            ? Number(req.query.precioMin)
+            : null;
+        const precioMax = req.query.precioMax !== undefined && req.query.precioMax !== ""
+            ? Number(req.query.precioMax)
+            : null;
+
+        const ordenarPor = (req.query.ordenarPor || "nombre").toLowerCase();
+        const orden = (req.query.orden || "ASC").toUpperCase();
+
+        // Validar límite si se envía
+        if (limite !== null && (!Number.isInteger(limite) || limite <= 0)) {
+            return res.status(400).json({
+                error: "El parámetro limit debe ser un entero mayor a cero"
+            });
         }
 
-        const [rows] = await db.query(sql, params);
+        // Validar categoría si se envía
+        if (categoria_id !== null && (!Number.isInteger(categoria_id) || categoria_id <= 0)) {
+            return res.status(400).json({
+                error: "El parámetro categoria_id debe ser un entero mayor a cero"
+            });
+        }
 
-        return res.status(200).json(rows);
+        // Validar rango de precios si se envía
+        if (precioMin !== null && (Number.isNaN(precioMin) || precioMin < 0)) {
+            return res.status(400).json({
+                error: "El parámetro precioMin debe ser un número mayor o igual a cero"
+            });
+        }
+
+        if (precioMax !== null && (Number.isNaN(precioMax) || precioMax < 0)) {
+            return res.status(400).json({
+                error: "El parámetro precioMax debe ser un número mayor o igual a cero"
+            });
+        }
+
+        if (precioMin !== null && precioMax !== null && precioMin > precioMax) {
+            return res.status(400).json({
+                error: "El parámetro precioMin no puede ser mayor que precioMax"
+            });
+        }
+
+        // Validar dirección de ordenamiento
+        if (!["ASC", "DESC"].includes(orden)) {
+            return res.status(400).json({
+                error: "La dirección debe ser ASC o DESC"
+            });
+        }
+
+        // Validar columna de ordenamiento (mapeo seguro para evitar SQL injection)
+        const columnasPermitidas = [
+            "precio",
+            "nombre",
+            "puntuacion_media",
+            "created_at"
+        ];
+
+        if (!columnasPermitidas.includes(ordenarPor)) {
+            return res.status(400).json({
+                error: "Columna de ordenamiento no permitida"
+            });
+        }
+
+        const columnaOrdenSQL = `p.${ordenarPor}`;
+
+        // Construcción dinámica de filtros
+        const condiciones = [
+            "p.eliminado = 0",
+            "n.eliminado = 0"
+        ];
+        const parametros = [];
+
+        // Búsqueda por nombre o descripción del producto, o nombre del negocio
+        if (busqueda) {
+            condiciones.push(`
+                (
+                    p.nombre LIKE ?
+                    OR p.descripcion LIKE ?
+                    OR n.nombre LIKE ?
+                )
+            `);
+            parametros.push(
+                `%${busqueda}%`,
+                `%${busqueda}%`,
+                `%${busqueda}%`
+            );
+        }
+
+        // Filtro por categoría
+        if (categoria_id !== null) {
+            condiciones.push("p.categoria_id = ?");
+            parametros.push(categoria_id);
+        }
+
+        // Filtro por rango de precio
+        if (precioMin !== null) {
+            condiciones.push("p.precio >= ?");
+            parametros.push(precioMin);
+        }
+
+        if (precioMax !== null) {
+            condiciones.push("p.precio <= ?");
+            parametros.push(precioMax);
+        }
+
+        const where = `WHERE ${condiciones.join(" AND ")}`;
+
+        let sql = `
+            SELECT
+                p.id,
+                p.nombre,
+                p.precio,
+                p.puntuacion_media,
+                p.esta_disponible,
+                p.descripcion,
+                p.categoria_id,
+                p.negocio_id,
+                n.nombre AS negocio_nombre,
+                p.imagen_url,
+                p.eliminado,
+                p.created_at
+            FROM productos p
+            INNER JOIN negocios n ON p.negocio_id = n.id
+            ${where}
+            ORDER BY ${columnaOrdenSQL} ${orden}, p.id ASC
+        `;
+
+        if (limite !== null) {
+            sql += " LIMIT ?";
+            parametros.push(limite);
+        }
+
+        const [productos] = await db.query(sql, parametros);
+
+        return res.status(200).json(productos);
     } catch (error) {
-        return res.status(500).json({ error: error.message });
+        return res.status(500).json({
+            error: error.message
+        });
     }
 });
 

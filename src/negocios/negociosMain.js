@@ -14,8 +14,47 @@ router.use(fileUpload({
 
 router.get("/", async (req, res) => {
     try {
+        console.log("se recibio una peticion")
         const limite = Number(req.query.limit);
         const userVendedor = Number(req.query.user_vendedor);
+
+        const busqueda = req.query.busqueda?.trim() || "";
+        const estado = (req.query.estado || "todos").toLowerCase();
+        const ordenarPor = (req.query.ordenarPor || "nombre").toLowerCase();
+        const orden = (req.query.orden || "ASC").toUpperCase();
+
+        // Validar estado del negocio
+        if (!["todos", "abierto", "cerrado"].includes(estado)) {
+            return res.status(400).json({
+                error: "El estado debe ser todos, abierto o cerrado"
+            });
+        }
+
+        // Validar dirección de ordenamiento
+        if (!["ASC", "DESC"].includes(orden)) {
+            return res.status(400).json({
+                error: "La dirección debe ser ASC o DESC"
+            });
+        }
+
+        // Validar columna de ordenamiento permitida
+        const columnasPermitidas = [
+            "nombre",
+            "horario_apertura",
+            "horario_cierre"
+        ];
+
+        if (!columnasPermitidas.includes(ordenarPor)) {
+            return res.status(400).json({
+                error: "Columna de ordenamiento no permitida"
+            });
+        }
+
+        const ahora = new Date();
+        const diasSemana = ["D", "L", "MA", "MI", "J", "V", "S"];
+        const diaActual = diasSemana[ahora.getDay()];
+        const horaActual = ahora.toTimeString().slice(0, 8); // "HH:MM:SS"
+
         let sqlNegocios = `
             SELECT
                 n.*,
@@ -32,22 +71,60 @@ router.get("/", async (req, res) => {
                 u.negocio_id AS ubicacion_negocio_id
             FROM negocios n
             LEFT JOIN ubicaciones_negocios u ON u.negocio_id = n.id
+            LEFT JOIN tablero_horarios th
+                ON th.negocio_id = n.id
+                AND th.dia = ?
             WHERE n.eliminado = 0
         `;
-        const params = [];
+        const params = [diaActual];
 
         if (Number.isInteger(userVendedor) && userVendedor > 0) {
             sqlNegocios += " AND n.user_vendedor = ?";
             params.push(userVendedor);
         }
 
-        // Si llega un limite valido en la URL, restringe la cantidad de negocios
+        if (busqueda) {
+            sqlNegocios += " AND (n.nombre LIKE ? OR n.biografia LIKE ?)";
+            params.push(`%${busqueda}%`, `%${busqueda}%`);
+        }
+
+        // Filtro por estado según día actual, activo y hora actual
+        if (estado === "abierto") {
+            sqlNegocios += `
+                AND th.activo = 1
+                AND th.horario_apertura IS NOT NULL
+                AND th.horario_clausura IS NOT NULL
+                AND ? >= th.horario_apertura
+                AND ? < th.horario_clausura
+            `;
+            params.push(horaActual, horaActual);
+        } else if (estado === "cerrado") {
+            sqlNegocios += `
+                AND (
+                    th.id IS NULL
+                    OR th.activo = 0
+                    OR th.horario_apertura IS NULL
+                    OR th.horario_clausura IS NULL
+                    OR NOT (? >= th.horario_apertura AND ? < th.horario_clausura)
+                )
+            `;
+            params.push(horaActual, horaActual);
+        }
+
+        // Ordenamiento directo
+        if (ordenarPor === "nombre") {
+            sqlNegocios += ` ORDER BY n.nombre ${orden}, n.id ASC`;
+        } else if (ordenarPor === "horario_apertura") {
+            sqlNegocios += ` ORDER BY th.horario_apertura IS NULL ASC, th.horario_apertura ${orden}, n.id ASC`;
+        } else if (ordenarPor === "horario_cierre") {
+            sqlNegocios += ` ORDER BY th.horario_clausura IS NULL ASC, th.horario_clausura ${orden}, n.id ASC`;
+        }
+
         if (Number.isInteger(limite) && limite > 0) {
             sqlNegocios += " LIMIT ?";
             params.push(limite);
         }
 
-        console.log(sqlNegocios)
         const [filas] = await db.query(sqlNegocios, params);
 
         if (filas.length === 0) {
@@ -195,7 +272,6 @@ router.get("/:id", async (req, res) => {
             horarios: horarios,
             ubicacion: ubicacion
         };
-        console.log(negocio);
         return res.status(200).json(negocio);
     } catch (error) {
         console.error("Error al obtener negocio por id:", error);

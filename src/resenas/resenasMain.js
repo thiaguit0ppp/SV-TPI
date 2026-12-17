@@ -145,7 +145,6 @@ router.post("/", validarUsuario([4]), async (req, res) => {
                 const urlImagen = `/uploads/resenas/${nombreArchivo}`;
 
                 const actualizarImagenSql = "UPDATE resenas SET imagen_url = ? WHERE id = ?";
-                console.log(urlImagen, rows.insertId);
                 await db.query(actualizarImagenSql, [urlImagen, rows.insertId]);
             } catch (error) {
                 return res.status(500).json({ error: error.message });
